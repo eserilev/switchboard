@@ -818,7 +818,9 @@ fn pair_run() -> Result<(), String> {
     let store = Store::open(&paths.store()).map_err(|e| e.to_string())?;
     let p = pairing::Pairing::open(hub.ip())?;
     let qr = p.qr(hub, &key.public)?;
-    let code = qrcode::QrCode::new(&qr).map_err(|e| e.to_string())?;
+    // Upper case fits QR's denser alphanumeric mode, and low error correction keeps
+    // the code small on a terminal. The phone reads hex in either case.
+    let code = qrcode::QrCode::with_error_correction_level(qr.to_uppercase(), qrcode::EcLevel::L).map_err(|e| e.to_string())?;
     let art = code.render::<qrcode::render::unicode::Dense1x2>().build();
     // Black on white on any terminal: a scanner can miss an inverted code.
     let art: String = art.lines().map(|l| format!("\x1b[38;5;16;48;5;231m{l}\x1b[0m\n")).collect();
