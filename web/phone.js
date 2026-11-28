@@ -103,6 +103,8 @@
   invoke("link_state")
     .then((st) => {
       isPhone = !!(st && st.phone);
+      // A debug build can open one screen first (SB_OPEN, in the simulator).
+      if (isPhone && st.open) location.hash = st.open;
       if (isPhone && st.paired && st.up) fire(st);
     })
     .catch(() => {});

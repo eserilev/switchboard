@@ -366,6 +366,11 @@ impl Backend {
             if let Ok(qr) = std::env::var("SB_PAIR_QR") {
                 v["pair_qr"] = json!(qr);
             }
+            // And the screen to open first, as a link of web/m: `SB_OPEN=#review/r55/2`.
+            #[cfg(debug_assertions)]
+            if let Ok(at) = std::env::var("SB_OPEN") {
+                v["open"] = json!(at);
+            }
         }
         v
     }
