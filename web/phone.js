@@ -105,6 +105,15 @@
       isPhone = !!(st && st.phone);
       // A debug build can open one screen first (SB_OPEN, in the simulator).
       if (isPhone && st.open) location.hash = st.open;
+      // And tap one element once it shows (SB_TAP, a CSS selector), for at most 8 s.
+      if (isPhone && st.tap) {
+        let left = 40;
+        const t = setInterval(() => {
+          const e = document.querySelector(st.tap);
+          if (e || --left <= 0) clearInterval(t);
+          if (e) e.click();
+        }, 200);
+      }
       if (isPhone && st.paired && st.up) fire(st);
     })
     .catch(() => {});

@@ -371,6 +371,11 @@ impl Backend {
             if let Ok(at) = std::env::var("SB_OPEN") {
                 v["open"] = json!(at);
             }
+            // And one element to tap once it shows, as a CSS selector: `SB_TAP=[data-wide]`.
+            #[cfg(debug_assertions)]
+            if let Ok(sel) = std::env::var("SB_TAP") {
+                v["tap"] = json!(sel);
+            }
         }
         v
     }
