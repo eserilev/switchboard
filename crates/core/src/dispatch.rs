@@ -203,6 +203,10 @@ commands! {
     review_edit(id: String, on: bool) -> () => |h| h.review_edit(&id, on);
     review_work(id: String, task: String) -> Value => |h| h.review_work(&id, &task);
     today_forget(id: u64) -> () => |h| h.today_forget(id);
+    relay_state() -> Value => |h| h.relay_state();
+    relay_answer(id: String, approve: bool) -> Value => |h| h.relay_answer(&id, approve);
+    relay_folder(folder: String, level: String) -> Value => |h| h.relay_folder(&folder, &level);
+    relay_rule_remove(id: String) -> Value => |h| h.relay_rule_remove(&id);
     pane_input(id: String, data: String, binary: bool) -> () => |h| {
         // `binary` data (mouse reports) is one byte per char.
         let bytes: Vec<u8> = if binary { data.chars().map(|c| c as u8).collect() } else { data.into_bytes() };

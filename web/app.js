@@ -30,6 +30,7 @@ const ICON = {
   board: svg(18, '<rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/>'),
   tasks: svg(18, '<path d="M2 4l1.5 1.5L6 3M2 10l1.5 1.5L6 9M8 4.5h6M8 10.5h6"/>'),
   today: svg(18, '<circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/>'),
+  plugins: svg(18, '<path d="M6 2v3M10 2v3M4 5h8v3a4 4 0 0 1-8 0V5zM8 12v2"/>'),
   work: svg(18, '<rect x="2" y="2.5" width="12" height="11" rx="1"/><path d="M8 2.5v11M8 8h6"/>'),
   reviews: svg(18, '<circle cx="4" cy="4" r="1.6"/><circle cx="4" cy="12" r="1.6"/><circle cx="12" cy="9" r="1.6"/><path d="M4 5.6v4.8M12 7.4V6a2 2 0 0 0-2-2H7"/>'),
   plug: svg(16, '<path d="M6 2v3M10 2v3M4.5 5h7v2.5a3.5 3.5 0 0 1-7 0zM8 11v3"/>').replace("<svg", '<svg class="plug"'),
@@ -199,6 +200,7 @@ function setTab(tab, quiet) {
   if (tab !== "board") window.SB?.term?.blur();
   if (tab !== "tasks") window.SBTasks?.leave();
   if (tab !== "today" && S.tab === "today") window.SBToday?.leave();
+  if (tab !== "plugins" && S.tab === "plugins") window.SBPlugins?.leave();
   // The terminal lives in a review's Claude column while that review shows.
   if (S.termHost && S.termHost !== tab) {
     S.termHost = null;
@@ -210,6 +212,7 @@ function setTab(tab, quiet) {
   $("#view-tasks").hidden = tab !== "tasks";
   $("#view-work").hidden = tab !== "work";
   $("#view-today").hidden = tab !== "today";
+  $("#view-plugins").hidden = tab !== "plugins";
   $("#view-review").hidden = FIXED.includes(tab);
   // The rail has names on the Board, and only icons on the other screens.
   document.body.classList.toggle("rail-wide", tab === "board");
@@ -222,6 +225,7 @@ function setTab(tab, quiet) {
     else requestAnimationFrame(fitLive);
   } else if (tab === "tasks") window.SBTasks?.draw();
   else if (tab === "today") window.SBToday?.draw();
+  else if (tab === "plugins") window.SBPlugins?.draw();
   else if (tab === "work") window.SBWork?.draw();
   else window.SBReview?.draw(tab);
   drawInspFrame();
@@ -244,7 +248,7 @@ function setHTML(el, html) {
 // badge shows what waits, and a dot shows while a review works. The rail is
 // built once and then changed in place.
 // The screens that are not a review.
-const FIXED = ["board", "tasks", "today", "work"];
+const FIXED = ["board", "tasks", "today", "work", "plugins"];
 function railItem(tab, label) {
   return `<button class="nav" type="button" data-tab="${tab}">${ICON[tab]}<span class="nl">${label}</span><span class="nc"></span><span class="rbadge"></span></button>`;
 }
@@ -265,7 +269,7 @@ function waiting() {
 function drawTabs() {
   if (!$("#revtab")) {
     // Board, with the machines under it when both run (SPEC 29.13): a caret folds them.
-    $("#tabs").innerHTML = `<div class="boardgrp"><div class="navrow">${railItem("board", "Board")}<button class="icon mtoggle" id="mtoggle" type="button" hidden aria-expanded="true" aria-controls="machines" aria-label="Hide the machines" title="Hide the machines">${svg(12, '<path d="M4 6l4 4 4-4"/>')}</button></div><div class="msubs" id="machines" hidden></div></div>` + railItem("tasks", "Tasks") + railItem("today", "Today") + railItem("work", "Work") +
+    $("#tabs").innerHTML = `<div class="boardgrp"><div class="navrow">${railItem("board", "Board")}<button class="icon mtoggle" id="mtoggle" type="button" hidden aria-expanded="true" aria-controls="machines" aria-label="Hide the machines" title="Hide the machines">${svg(12, '<path d="M4 6l4 4 4-4"/>')}</button></div><div class="msubs" id="machines" hidden></div></div>` + railItem("tasks", "Tasks") + railItem("today", "Today") + railItem("work", "Work") + railItem("plugins", "Plugins") +
       `<div class="revtab"><button class="nav" type="button" id="revtab" aria-haspopup="menu" aria-expanded="false">${ICON.reviews}<span class="nl">Reviews</span><i class="busy" hidden></i><span class="nc"></span><span class="rbadge"></span></button>` +
       '<div class="menu revmenu" id="revmenu" role="menu" hidden></div><div class="revsubs" id="revsubs"></div></div>';
   }
@@ -283,6 +287,8 @@ function drawTabs() {
   const today = window.SBToday?.count?.() || 0;
   setRail($('#tabs [data-tab="today"]'), { count: today || "", badge: today || "", tip: `Today${today ? ` · ${today} of your PRs and reviews need you` : ""}: what needs you on GitHub (Leader y)` });
   const repo = window.SBWork?.W.repo ? window.SBWork.W.repo.split("/").filter(Boolean).pop() : "";
+  const asks = window.SBPlugins?.count?.() || 0;
+  setRail($('#tabs [data-tab="plugins"]'), { count: asks || "", badge: asks || "", hot: asks > 0, tip: `Plugins${asks ? ` · ${asks} wait${asks > 1 ? "" : "s"} for your Approve` : ""}: Gnomish Relay` });
   setRail($('#tabs [data-tab="work"]'), { count: repo, tip: `Work${repo ? ` · ${repo}` : ""}: nvim, Claude and a terminal in one repo (Leader w)` });
   const list = [...S.reviews.values()];
   const cur = S.reviews.get(S.tab);

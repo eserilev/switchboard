@@ -245,7 +245,7 @@ pub fn verify(tree: &Path, name: &str) -> Result<String, String> {
 }
 
 /// Runs a command with no stdin and kills it after `secs`.
-fn output_within(mut cmd: Command, secs: u64) -> Result<Output, String> {
+pub(crate) fn output_within(mut cmd: Command, secs: u64) -> Result<Output, String> {
     let child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

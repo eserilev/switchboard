@@ -49,7 +49,7 @@ pub const ARGS: u8 = 4;
 pub const READ_CMDS: &[u8] = b"panes open_prs pane_chat mail_list mail_agents connections repos layouts settings reviews review_prior \
 review_chat review_view review_diff review_file_rows review_context review_files \
 review_file_diff review_drafts_text review_post_preview tasks task_history today \
-today_job today_repo_check review_step_note";
+today_job today_repo_check review_step_note relay_state";
 
 /// Commands that change a review, a list or a mark, and post a review to GitHub.
 /// They run no agent and no program of yours.
@@ -68,7 +68,8 @@ today_forget today_refresh";
 /// Commands that make an agent act (free text to an agent with Bash, or a permit),
 /// or that close its pane or drop its changes.
 pub const ACT_CMDS: &[u8] = b"permit_answer pane_say review_send_agent review_work pane_resume connection_resume \
-task_resume today_tell today_job_save today_job_remove review_restart review_close";
+task_resume today_tell today_job_save today_job_remove review_restart review_close \
+relay_answer";
 
 /// Commands that show or type in a terminal.
 pub const TERMINAL_CMDS: &[u8] = b"pane_input pane_expand pane_attach pane_detach \
@@ -77,7 +78,8 @@ pane_collapse pane_image";
 /// Commands that change the hub itself, open a program, or set a pane's size.
 pub const ADMIN_CMDS: &[u8] = b"pane_open shell_open nvim_open layout_open layout_save \
 settings_save connection_set trust_answer hub_restart task_start_plan handover_out \
-handover_take review_term review_nvim review_edit pane_close pane_resize part_resize";
+handover_take review_term review_nvim review_edit pane_close pane_resize part_resize \
+relay_folder relay_rule_remove";
 
 /// True when `a[from..to]` equals `b`. Needs `from <= to <= a.len()`.
 pub fn equal_at(a: &[u8], from: usize, to: usize, b: &[u8]) -> bool {

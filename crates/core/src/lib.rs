@@ -18,6 +18,7 @@ pub mod hooks;
 pub mod hub;
 pub mod hub_handover;
 pub mod hub_mail;
+pub mod hub_plugins;
 pub mod hub_review;
 pub mod hub_show;
 pub mod hub_sync;

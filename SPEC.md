@@ -3562,3 +3562,39 @@ The phone dropped this tab (42.2). The design below stays for a later return.
 ### 42.9 Tests
 
 Window checks at phone width (390 × 844) and in landscape (844 × 390) in the headless harness: the tabs; a step screen with what, why, findings, the narrow diff (wrap, no sideways scroll), the note cards with swipe and buttons; Comment with a draft; Ask with Show me; Finish review; Today swipes with undo; a permit; the offline banner and the queued action.
+
+## 43. Plugins
+
+Asked for by the user on 2026-11-28: "we need a plugin section in switchboard, one of them is gnomish relay. from there i can manage permissions (like for imagine i want to enable all permissions always!!) and also see wow panels whats going on". The design: https://claude.ai/artifact/1n6c5HPmWyggmshZ9sgzyZ.
+
+A plugin is a program that Switchboard shows and steers from its own page. **Plugins** is a tab of the rail, after Work. The first plugin is Gnomish Relay, the desktop app that brings Claude into World of Warcraft (its SPEC 11.8). It is built in: the hub knows its commands. A plugin API for other programs comes later, when a second plugin exists.
+
+### 43.1 Gnomish Relay
+
+The hub runs `gnomish-relay` with fixed words, never a shell, and waits at most 10 s (`hub_plugins.rs`). `SB_GNOMISH_RELAY` names another program, for tests. The page reads the state again every 3 s while it shows.
+
+| Command | Class (41.7) | Runs |
+|---|---|---|
+| `relay_state()` | read | `gnomish-relay plugin state`: its JSON, plus `installed: true`. With no program: `{installed: false}`. Output that is not JSON: "Gnomish Relay is too old for this page. Run gnomish-relay update." |
+| `relay_answer(id, approve)` | act | `gnomish-relay approve <id>` or `deny <id>`. |
+| `relay_folder(folder, level)` | admin | `gnomish-relay plugin folder <folder> <level>`, with `~` made the home folder. `level` is `ask`, `auto-edit`, `full-auto`, or `chat`. |
+| `relay_rule_remove(id)` | admin | `gnomish-relay rules remove <id>`. |
+
+- An id is 1 to 64 letters, digits, `-` and `_`, and never starts with `-`. A folder never starts with `-`. So no word reads as a flag, and the hub checks before it runs anything.
+- An error of the program comes back as its own words, without "Error: ".
+- In remote mode (29) the hub that holds the agents is the server, so these run there, as Gnomish Relay's own server mode wants.
+- Why act and admin: an Approve makes an agent act, as `permit_answer`. A folder level and a rule change what agents may do later, as `settings_save`.
+
+**The page.** A side column: "Plugins", Gnomish Relay with a lamp (Connected, Stopped, Not installed), and Overview and Permissions under it.
+
+- **Overview.** "Chats in the game": a row per chat, newest first: a dot, the name, the first line of its last message, Working, Your turn or Error, and its agent or full-auto. "Waiting for you": each desktop request with its text, Deny and Approve. Approve here is Approve on your desktop, because Switchboard is the user's desktop. "Desktop app": the lines of `gnomish-relay status`.
+- **Permissions.** "Folders": each folder with a level, then each folder that a chat uses, with Chat picks, Ask, Auto-edit and Full-auto. Full-auto shows in red, with the line "Every chat in <folder> runs any command in the sandbox with no question, and asks for no Approve. gh and git push still ask as they do at auto-edit." Add folder adds one at full-auto. "Always allow rules": each rule with Delete. "GitHub and push": a note that the `[trusted]` table of Gnomish Relay's `config.toml` sets them.
+- The rail entry counts the requests that wait.
+- Approve is blue, not the accent: the user asked for no gold in Gnomish Relay's screens.
+
+**Not yet:** what the game shows on screen and the notifications sent to it (Gnomish Relay does not know them yet), an edit of the trusted table, and Open as pane for a chat.
+
+### 43.2 Tests
+
+- `hub_plugins.rs`: `the_state_is_the_json_of_the_desktop_app_marked_installed`, `a_missing_program_is_not_installed_and_old_output_says_to_update`, `an_answer_runs_approve_or_deny_and_an_error_keeps_its_reason`, `a_folder_level_passes_the_folder_as_one_word`, `ids_levels_and_folders_that_read_as_flags_are_refused_before_any_run`. They run a fake `gnomish-relay` script.
+- `web-tests/checks.js`, "Plugins": the rail entry, the chats, a request and Approve, the folder levels and a level button, Delete of a rule, and the page with no program.

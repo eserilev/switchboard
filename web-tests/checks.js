@@ -2715,6 +2715,44 @@
     await wait(100);
     window.SB.collapse();
   }
+  // Plugins (SPEC 43): Gnomish Relay's chats, a request to approve, and a folder level.
+  {
+    const all = (s) => [...document.querySelectorAll(s)];
+    const upto = async (ok) => { for (let i = 0; i < 40 && !ok(); i++) await wait(50); };
+    window.__relay = {
+      installed: true, version: "0.7.0", status: ["Desktop app: running", "Last message from the game: 2 s ago"],
+      chats: [{ id: "c1", name: "healpad", agent: "claude", folder: "/Users/me/Code/healpad", state: "working", last: "push the tag", full_auto: false },
+        { id: "c2", name: "imagine", agent: "claude", folder: "/Users/me/Code/imagine", state: "your-turn", last: "Done.", full_auto: true }],
+      requests: [{ id: "a1b2", agent: "claude", folder: "/Users/me/Code/healpad", text: "git push origin v0.4.2", age_seconds: 30 }],
+      rules: [{ id: "9f3c", folder: "/Users/me/Code", pattern: "cargo test", days_unused: 1 }],
+      folders: [{ folder: "/Users/me/Code/imagine", level: "full-auto" }],
+    };
+    window.SB.setTab("plugins");
+    await upto(() => $("#view-plugins .plchat"));
+    check("Plugins shows Gnomish Relay with its rail entry marked", window.SB.S.tab === "plugins" && !$("#view-plugins").hidden && $('#tabs [data-tab="plugins"]').getAttribute("aria-current") === "page" && $("#view-plugins .plword").textContent === "Connected");
+    check("the chats of the game show their state", all("#view-plugins .plchat").length === 2 && $("#view-plugins .plcstate.working").textContent === "Working" && $("#view-plugins .plclevel.full").textContent === "full-auto");
+    check("a request that waits shows its text", $("#view-plugins .plrtext").textContent === "git push origin v0.4.2");
+    $('#view-plugins [data-approve="a1b2"]').click();
+    await wait(60);
+    const a = called("relay_answer").at(-1)?.[1];
+    check("Approve answers the request on the desktop", a && a.id === "a1b2" && a.approve === true, JSON.stringify(a));
+    $('#view-plugins [data-page="permissions"]').click();
+    await upto(() => $("#view-plugins .plfrow"));
+    check("Permissions lists each folder with its level", all("#view-plugins .plfrow").length === 2 && $('#view-plugins [data-folder="/Users/me/Code/imagine"][data-level="full-auto"]').getAttribute("aria-pressed") === "true" && !!$("#view-plugins .plwarn"));
+    $('#view-plugins [data-folder="/Users/me/Code/healpad"][data-level="auto-edit"]').click();
+    await wait(60);
+    const f = called("relay_folder").at(-1)?.[1];
+    check("a level button sets the level of the folder", f && f.folder === "/Users/me/Code/healpad" && f.level === "auto-edit", JSON.stringify(f));
+    $('#view-plugins [data-rule="9f3c"]').click();
+    await wait(60);
+    check("Delete removes an Always allow rule", called("relay_rule_remove").at(-1)?.[1].id === "9f3c");
+    window.__relay = null;
+    window.SBPlugins.D.page = "overview";
+    await window.SBPlugins.refresh();
+    check("with no gnomish-relay the page says how to get it", $("#view-plugins .plbody").textContent.includes("isn't installed"));
+    window.SB.setTab("board");
+    await wait(50);
+  }
   // Today (SPEC 39): the rail entry, the job tabs, the rows, the panel, Done, Later and Undo.
   {
     const it = (n, section, line, extra = {}) => ({ repo: "sigp/lighthouse", number: n, title: `PR ${n}`, url: `https://github.com/sigp/lighthouse/pull/${n}`, section, line, tags: [], reasons: [{ rule: "x", line, weight: 50, at: 0 }], detail: [], size: 3, release: false, last_event: 0, came_back: null, done_at: null, later_until: null, why: `Ranked 1st in X: ${line}`, ...extra });
