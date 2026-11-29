@@ -51,6 +51,11 @@
     );
     // The error line stays below whichever step shows.
     const box = el("div", { className: "phpair", id: "phpair" }, step1, err);
+    // Light or dark as the phone screens: the Look of the You tab, else the phone's.
+    try {
+      const t = localStorage.getItem("sbm.theme");
+      if (t === "light" || t === "dark") box.dataset.theme = t;
+    } catch (_) {}
     document.body.append(box);
     setState("idle");
 

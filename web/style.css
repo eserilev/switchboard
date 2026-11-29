@@ -1035,6 +1035,20 @@ body.rail-wide .nav svg { width: 16px; height: 16px; }
 .phcode { font: 600 40px/1.1 var(--mono, monospace); letter-spacing: 0.08em; color: var(--fg) !important; text-align: center; padding: 12px 0; }
 .phwait { text-align: center; }
 .pherr { color: var(--error); max-width: 420px; margin: 0 auto; width: 100%; }
+/* The pairing screen follows the phone: light when the phone is light and you did
+   not pick Dark, or when you picked Light (You tab, "sbm.theme"), as web/m does. */
+@media (prefers-color-scheme: light) {
+  .phpair:not([data-theme="dark"]) {
+    color-scheme: light; --bg: #f7f7f5; --panel: #ffffff; --panel-2: #eef0f3; --line: #dde1e7;
+    --fg: #15181d; --muted: #5d6573; --accent: #a9802a; --accent-hi: #b88d32; --accent-fg: #ffffff; --error: #b3261e;
+  }
+}
+.phpair[data-theme="light"] {
+  color-scheme: light; --bg: #f7f7f5; --panel: #ffffff; --panel-2: #eef0f3; --line: #dde1e7;
+  --fg: #15181d; --muted: #5d6573; --accent: #a9802a; --accent-hi: #b88d32; --accent-fg: #ffffff; --error: #b3261e;
+}
+.phpair { color: var(--fg); }
+.phpair .btn { border-radius: 10px; font-size: 15px; padding: 12px 14px; }
 /* A phone: the page fills the screen, under the notch and the home bar too. */
 html { background: var(--bg); }
 body.phone { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); height: 100dvh; }
