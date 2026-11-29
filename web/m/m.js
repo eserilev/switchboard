@@ -201,7 +201,7 @@
           <div class="m-what${long ? " short" : ""}">${md(s.what || "")}${s.why ? `<p><b>${mdi(s.why)}</b></p>` : ""}</div>${long ? `<button type="button" class="more" data-more="${esc(s.id)}">More</button>` : ""}
           ${qlabel}${qs}${codeBox(r, s, d)}${drafts.map((x) => `<div class="m-draft"><div class="t2">Your draft · <span class="m-mono">${esc(x.path.split("/").pop())}:${x.line}</span></div>${esc(x.text)}</div>`).join("")}
           ${cards ? `<h2 id="notes" style="margin:14px 0 6px">Claude's notes</h2>${cards}` : ""}</div>
-          <div class="bar"><button type="button" class="m-btn" style="flex:0 0 52px" data-prev aria-label="Previous step">${svg("back", 20)}</button><button type="button" class="m-btn" data-ask>Ask</button>${S.sel ? `<button type="button" class="m-btn" data-comment>Comment</button>` : ""}<button type="button" class="m-btn gold nowrap" style="flex:1.6" data-reviewed>${checked(r, s.id) ? "Next ›" : "Reviewed ›"}</button></div>`;
+          <div class="bar"><button type="button" class="m-btn" style="flex:0 0 52px" data-prev aria-label="Previous step">${svg("back", 20)}</button><button type="button" class="m-btn" data-ask>Ask</button><button type="button" class="m-btn gold nowrap" style="flex:1.6" data-reviewed>${checked(r, s.id) ? "Next ›" : "Reviewed ›"}</button></div>`;
     }
     // The narrow diff (42.4): one column, wrapped lines, a + on each line, folded context.
     function codeBox(r, s, d) {
@@ -502,7 +502,8 @@
       if (!c) return `<div class="m-empty">Loading…</div>`;
       if (!c.session) {
         const lines = screenLines(p.tail);
-        return `<div class="t2" style="padding:4px 2px 8px">No chat yet. The last lines from its terminal:</div><pre class="m-screen">${lines.length ? esc(lines.join("\n")) : "Nothing yet."}</pre>` + waitingBubbles(c);
+        if (!lines.length) return `<div class="m-empty">No chat to show yet.</div>` + waitingBubbles(c);
+        return `<div class="t2" style="padding:4px 2px 8px">No chat yet. The last lines from its terminal:</div><pre class="m-screen">${esc(lines.join("\n"))}</pre>` + waitingBubbles(c);
       }
       let rows = "";
       let run = [];
