@@ -31,8 +31,8 @@
   check("tally lists needs before turn", /1 needs you.*1 your turn/.test($("#tally").textContent), $("#tally").textContent);
   check("ANSI is stripped from tails", !$("#board").textContent.includes("\x1b") && $("#board").textContent.includes("test result: ok"));
   // The shell (SPEC 33): a wide rail on the Board, one 52 px header, no tab bar.
-  check("the rail is wide on the Board, with Board, Tasks, Today, Work and Reviews", document.body.classList.contains("rail-wide") && Math.round($("#rail").getBoundingClientRect().width) === 184
-    && $$("#tabs .nav").map((b) => b.querySelector(".nl").textContent).join() === "Board,Tasks,Today,Work,Reviews" && $('#tabs [data-tab="board"]').getAttribute("aria-current") === "page",
+  check("the rail is wide on the Board, with Board, Tasks, Today, Work, Plugins and Reviews", document.body.classList.contains("rail-wide") && Math.round($("#rail").getBoundingClientRect().width) === 184
+    && $$("#tabs .nav").map((b) => b.querySelector(".nl").textContent).join() === "Board,Tasks,Today,Work,Plugins,Reviews" && $('#tabs [data-tab="board"]').getAttribute("aria-current") === "page",
     `${$("#rail").getBoundingClientRect().width} ${$$("#tabs .nav").map((b) => b.textContent).join("|")}`);
   check("the board header is 52 px, with the state chips and Next waiting", Math.round($("#bhead").getBoundingClientRect().height) === 52 && !!$('#tally [data-jump="needs"]') && !!$("#bnext") && !$("#bhead h1"));
   check("the leader shows only while it waits for its key", $("#leader").hidden);
