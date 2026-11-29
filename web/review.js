@@ -352,7 +352,7 @@
     const stale = r.drafts.filter((d) => d.stale).length;
     const place = stale ? `<button type="button" class="btn sm ghost" data-act="stale" title="The code changed under ${stale === 1 ? "a comment" : "these comments"}: place ${stale === 1 ? "it" : "them"} again or delete ${stale === 1 ? "it" : "them"} in the details">${plural(stale, "comment")} to place</button>` : "";
     if (r.kind === "local") return drawLocalHead(r, place);
-    put($("#rmeta"), `#${esc(r.number)} · round ${esc(r.round || 1)}`);
+    put($("#rmeta"), r.kind === "local" || !r.number ? `#${esc(r.number)} · round ${esc(r.round || 1)}` : `${window.SB.prLink(r.repo, r.number)} · round ${esc(r.round || 1)}`);
     $("#rmeta").title = `${r.repo} #${r.number} · head ${short(r.head)}`;
     // A guide that is ready can still name pages that did not load (SPEC 11.2).
     const note = r.status === "ready" && r.error ? r.error : "";

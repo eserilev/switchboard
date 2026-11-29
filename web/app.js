@@ -726,6 +726,33 @@ function clip52(t) {
   });
 }
 
+// Every web link in the window opens in your browser, never in the window: a PR
+// name, a GitHub link in a note, anything. A screen with its own handler (tasks,
+// reviews) stops the default first, and this one then leaves it alone.
+window.addEventListener("click", (e) => {
+  if (e.defaultPrevented || e.button !== 0) return;
+  const a = e.target.closest?.("a[href]");
+  if (!a || a.closest(".xterm")) return;
+  const href = a.getAttribute("href") || "";
+  if (!/^https?:\/\//.test(href)) return;
+  e.preventDefault();
+  invoke("open_url", { url: href }).catch((err) => toast(err));
+});
+
+// A PR's name as a link to it on GitHub, for any screen: `<a class="ghpr">`.
+function prLink(repo, number, text) {
+  if (!repo || !number || !/^[\w.-]+\/[\w.-]+$/.test(repo)) return esc(text ?? `#${number}`);
+  return `<a class="ghpr" href="https://github.com/${esc(repo)}/pull/${esc(number)}" title="Open ${esc(repo)}#${esc(number)} on GitHub">${esc(text ?? `#${number}`)}</a>`;
+}
+// Plain text with every `#123` (and `owner/repo#123`) as a link, in the repo `repo`.
+// GitHub sends an issue link on to its PR, and a PR link on to its issue.
+function prLinks(text, repo) {
+  return esc(text).replace(/(^|[\s(])((?:([\w.-]+\/[\w.-]+))?#(\d{1,7}))\b/g, (m, pre, all, other, n) => {
+    const r = other || repo;
+    return r ? `${pre}<a class="ghpr" href="https://github.com/${r}/pull/${n}" title="Open ${r}#${n} on GitHub">${all}</a>` : m;
+  });
+}
+
 function webLinks(t) {
   t.options.linkHandler = { activate: (_e, uri) => { if (/^https?:\/\//.test(uri)) openWeb(uri); }, allowNonHttpProtocols: false };
   const provider = {
@@ -1831,7 +1858,7 @@ function copyText(text) {
   return ok;
 }
 
-window.SB = { S, LINK, showMachine, refreshReviews, invoke, call, listen, esc, setHTML, toast, setTab, WORK_TITLE, workOf, openNvim, openLocalReview, expand, collapse, parkLive, paneById, refreshPanes, drawBoard, drawTabs, openLauncher, paneName, copyText, LABEL, term, isLeader, webLinks, clip52, bytes, $,
+window.SB = { prLink, prLinks, S, LINK, showMachine, refreshReviews, invoke, call, listen, esc, setHTML, toast, setTab, WORK_TITLE, workOf, openNvim, openLocalReview, expand, collapse, parkLive, paneById, refreshPanes, drawBoard, drawTabs, openLauncher, paneName, copyText, LABEL, term, isLeader, webLinks, clip52, bytes, $,
   lampIcon, actions, stateAct, stateWord, gb, home, ICON, startRename, remeasure, emptyBox };
 
 (async function start() {

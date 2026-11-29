@@ -2776,7 +2776,12 @@
     check("Leader y opens Today, with its rail entry marked", window.SB.S.tab === "today" && !$("#view-today").hidden && $('#tabs [data-tab="today"]').getAttribute("aria-current") === "page");
     check("Today shows the job tabs with counts", all("#view-today .tdjob").map((b) => b.textContent).join("|") === "Everything2|Lighthouse dev1", all("#view-today .tdjob").map((b) => b.textContent).join("|"));
     check("Today shows sections with rows, and skips empty ones", all("#view-today .tdsec h2").map((h) => h.textContent).join("|") === "Your PRs 1|Reviews 1" && all("#view-today .tdsec .tdrow").length === 2);
-    check("the top row is selected and the panel says why", $("#view-today .tdrow.sel")?.dataset.k === "sigp/lighthouse#8123#" && $(".tdpanel .tdwhy").textContent.includes("Ranked 1st") && $(".tdpanel").textContent.includes("last comment by michael"));
+    const before = called("open_url").length;
+    $("#view-today .tdrow .tdname a.ghpr").click();
+    await wait(30);
+    check("a PR's name on a Today row is a link that opens GitHub in the browser", called("open_url").length === before + 1 && called("open_url").at(-1)[1].url === "https://github.com/sigp/lighthouse/pull/8123", JSON.stringify(called("open_url").at(-1)));
+    check("#123 in a line is a link to that PR", (() => { const t = document.createElement("div"); t.innerHTML = window.SB.prLinks("Rebase: it conflicts with #10474. See sigp/beacon#7.", "sigp/lighthouse"); const as = [...t.querySelectorAll("a.ghpr")]; return as.length === 2 && as[0].getAttribute("href") === "https://github.com/sigp/lighthouse/pull/10474" && as[1].getAttribute("href") === "https://github.com/sigp/beacon/pull/7" && t.textContent === "Rebase: it conflicts with #10474. See sigp/beacon#7."; })());
+        check("the top row is selected and the panel says why", $("#view-today .tdrow.sel")?.dataset.k === "sigp/lighthouse#8123#" && $(".tdpanel .tdwhy").textContent.includes("Ranked 1st") && $(".tdpanel").textContent.includes("last comment by michael"));
     check("a row that came back says so", $(".tdpanel .tdback")?.textContent.includes("after you marked it done") && !!$("#view-today .tdtag.back"));
     check("the progress counts what was done today", $(".tdprog span").textContent === "1 of 3 done today" && $(".tdsince").textContent.includes("#8140 merged"));
     key("j");

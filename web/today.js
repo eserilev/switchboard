@@ -3,6 +3,9 @@
 
 (() => {
   const { S, call, invoke, listen, esc, toast, setTab, $ } = window.SB;
+  // A PR or issue name as a link to GitHub, and `#123` in a line as links too.
+  const ghA = (url, text) => (url ? `<a class="ghpr" href="${esc(url)}" title="Open on GitHub">${esc(text)}</a>` : esc(text));
+  const lineLinks = (text, repo) => (window.SB.prLinks ? window.SB.prLinks(text, repo) : esc(text));
   const load = (k) => { try { return localStorage.getItem(`sb.today.${k}`); } catch (_) { return null; } };
   const save = (k, v) => { try { localStorage.setItem(`sb.today.${k}`, v); } catch (_) {} };
 
@@ -74,8 +77,8 @@
     const tags = sevChip(i) + i.tags.map((t) => `<span class="tdtag${t === "came back" ? " back" : ""}">${esc(t)}</span>`).join("");
     return `<div class="tdrow${D.sel === k ? " sel" : ""}" data-k="${esc(k)}" role="option" aria-selected="${D.sel === k}">
       <button class="tdcheck" type="button" data-act="done" title="Done (x)" aria-label="Mark ${esc(name(i))} done"></button>
-      <span class="tdname">${esc(name(i))}</span>
-      <span class="tdline">${esc(i.line)}<small>${esc(i.title)}</small></span>
+      <span class="tdname">${ghA(i.url, name(i))}</span>
+      <span class="tdline">${lineLinks(i.line, i.repo)}<small>${esc(i.title)}</small></span>
       <span class="tdtags">${tags}</span>
     </div>`;
   }
@@ -84,8 +87,8 @@
     if (!i) return `<div class="tdempty">Pick a row to see why it is here.</div>`;
     const hidden = i.done_at || i.later_until;
     const back = i.came_back ? `<div class="tdback">${esc(i.came_back)}</div>` : "";
-    const detail = i.detail.length ? `<h3>What it found</h3><ul>${i.detail.map((d) => `<li>${esc(d)}</li>`).join("")}</ul>` : "";
-    const reasons = i.reasons.length > 1 ? `<ul class="tdreasons">${i.reasons.map((r) => `<li>${esc(r.line)}</li>`).join("")}</ul>` : "";
+    const detail = i.detail.length ? `<h3>What it found</h3><ul>${i.detail.map((d) => `<li>${lineLinks(d, i.repo)}</li>`).join("")}</ul>` : "";
+    const reasons = i.reasons.length > 1 ? `<ul class="tdreasons">${i.reasons.map((r) => `<li>${lineLinks(r.line, i.repo)}</li>`).join("")}</ul>` : "";
     const later = D.later === keyOf(i)
       ? `<div class="tdlater" role="menu">${laterTimes().map(([l, t], n) => `<button class="btn" type="button" data-later="${t}"><kbd>${n + 1}</kbd> ${esc(l)}<small>${esc(when(t))}</small></button>`).join("")}</div>` : "";
     const acts = hidden
@@ -93,9 +96,9 @@
       : `<div class="tdacts"><button class="btn" type="button" data-act="done">Done <kbd>x</kbd></button><button class="btn" type="button" data-act="later" aria-expanded="${D.later === keyOf(i)}">Later <kbd>l</kbd></button></div>
          <p class="tdnote">Done hides it until someone else acts on the PR. Later hides it until a time you pick.</p>${later}`;
     return `${back}
-      <div class="tdph"><span class="tdname">${esc(i.repo)}#${i.number}</span>${sevChip(i)}${i.issue ? `<span class="tdtag">issue</span>` : ""}</div>
+      <div class="tdph"><span class="tdname">${ghA(i.url, `${i.repo}#${i.number}`)}</span>${sevChip(i)}${i.issue ? `<span class="tdtag">issue</span>` : ""}</div>
       <h2 class="tdtitle">${esc(i.title)}</h2>
-      <p class="tdtodo">${esc(i.line)}</p>
+      <p class="tdtodo">${lineLinks(i.line, i.repo)}</p>
       ${detail}
       ${i.claude ? `<p class="tdclaude">${esc(claudeSays(i.claude))}</p>` : ""}
       <h3>Why it is here</h3><p class="tdwhy">${esc(i.why || "")}</p>${reasons}
@@ -141,7 +144,7 @@
     if (r.status === "error") return `<div class="bdtake none"><span>The review stopped with an error.</span><button class="linkish" type="button" data-bact="review" data-src="${src}" data-n="${n}">Open review</button></div>`;
     const verdict = { good: "no problems found", change: "needs a change", question: "has a question" }[r.verdict] || r.verdict || "";
     return `<div class="bdtake"><div class="bdtakeh">Claude${verdict ? ` · ${esc(verdict)}` : ""}<span>${r.notes ? `${r.notes} ${r.notes === 1 ? "note" : "notes"} · ` : ""}${r.steps} steps · round ${r.round}</span></div>
-      <p>${esc(r.summary || "The review has no summary yet.")}</p>
+      <p>${r.summary ? lineLinks(r.summary, c.repo) : "The review has no summary yet."}</p>
       <button class="linkish" type="button" data-bact="review" data-src="${src}" data-n="${n}">Open review</button></div>`;
   }
   function cardHTML(c, n, src = "b") {
@@ -149,15 +152,15 @@
     const by = c.mine ? "" : `<span class="bdchip">by ${esc(c.author)}</span>`;
     const chips = [state, by, c.state === "OPEN" ? ciChip(c) : "", c.conflict ? `<span class="bdchip bad">Conflicts</span>` : "", reviewChip(c),
       c.open_threads ? `<span class="bdchip warn">${c.open_threads} open ${c.open_threads === 1 ? "thread" : "threads"}</span>` : "", c.in_queue ? `<span class="bdchip ok">In the merge queue</span>` : ""].join("");
-    const todo = c.state !== "OPEN" ? "" : c.todo.length ? `<ul class="bdtodo">${c.todo.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : `<p class="bdnone">Nothing waits on you.</p>`;
+    const todo = c.state !== "OPEN" ? "" : c.todo.length ? `<ul class="bdtodo">${c.todo.map((t) => `<li>${lineLinks(t, c.repo)}</li>`).join("")}</ul>` : `<p class="bdnone">Nothing waits on you.</p>`;
     const busy = D.bbusy[`fix${src}${n}`];
     const fix = c.mine && c.state === "OPEN" && c.todo.length && c.group !== "ready" ? `<button class="btn primary" type="button" data-bact="fix" data-src="${src}" data-n="${n}"${busy ? " disabled" : ""}>${busy ? "Starting…" : "Fix with an agent"}</button>` : "";
     const watch = src === "w" ? `<button class="btn" type="button" data-bact="unwatch" data-src="${src}" data-n="${n}">Stop watching</button>`
       : `<button class="btn" type="button" data-bact="${isWatched(c) ? "unwatch" : "watch"}" data-src="${src}" data-n="${n}">${isWatched(c) ? "Watching" : "Watch"}</button>`;
 
     return `<article class="bdcard g-${esc(c.group)}">
-      <div class="bdhead"><span class="tdname">${esc(prName(c))}</span><span class="bdmeta">${c.size} ${c.size === 1 ? "line" : "lines"} · open ${esc(days(c.age_days))} · quiet ${esc(days(c.quiet_days))}</span></div>
-      <h3 class="bdtitle">${esc(c.title)}</h3>
+      <div class="bdhead"><span class="tdname">${ghA(c.url, prName(c))}</span><span class="bdmeta">${c.size} ${c.size === 1 ? "line" : "lines"} · open ${esc(days(c.age_days))} · quiet ${esc(days(c.quiet_days))}</span></div>
+      <h3 class="bdtitle">${ghA(c.url, c.title)}</h3>
       <div class="bdchips">${chips}</div>
       ${todo}
       ${c.state === "OPEN" ? takeHTML(c, n, src) : ""}
@@ -247,7 +250,7 @@
     const sections = v.sections.filter((s) => s.items.length).map((s) => `<section class="tdsec"><h2>${esc(s.title)} <span>${s.items.length}</span></h2><div role="listbox" aria-label="${esc(s.title)}">${s.items.map(rowHTML).join("")}</div></section>`).join("");
     const empty = !v.loaded ? `<div class="tdwait">${v.error ? "" : "Loading what needs you on GitHub…"}</div>`
       : shown.length ? "" : `<div class="tdall">All done for today.</div>`;
-    const fold = (title, list, hint, back = true) => list.length ? `<details class="tdfold"${load(`open.${title}`) === "1" ? " open" : ""} data-fold="${title}"><summary>${title} (${list.length})</summary>${list.map((i) => `<div class="tdrow small${D.sel === keyOf(i) ? " sel" : ""}" data-k="${esc(keyOf(i))}"><span class="tdname">${esc(name(i))}</span><span class="tdline">${esc(i.line)}<small>${esc(hint(i))}</small></span>${back ? `<button class="linkish" type="button" data-act="back">Bring back</button>` : "<span></span>"}</div>`).join("")}</details>` : "";
+    const fold = (title, list, hint, back = true) => list.length ? `<details class="tdfold"${load(`open.${title}`) === "1" ? " open" : ""} data-fold="${title}"><summary>${title} (${list.length})</summary>${list.map((i) => `<div class="tdrow small${D.sel === keyOf(i) ? " sel" : ""}" data-k="${esc(keyOf(i))}"><span class="tdname">${ghA(i.url, name(i))}</span><span class="tdline">${lineLinks(i.line, i.repo)}<small>${lineLinks(hint(i), i.repo)}</small></span>${back ? `<button class="linkish" type="button" data-act="back">Bring back</button>` : "<span></span>"}</div>`).join("")}</details>` : "";
     const notes = v.notes || [];
     const status = v.judging ? `<span class="tdbusy">Claude is reading your notes…</span>`
       : v.judge_error ? `<span class="tdbad" role="alert">${esc(v.judge_error)}</span>`

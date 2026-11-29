@@ -36,6 +36,7 @@
     window.SBToday.draw();
     await upto(() => $("#view-today .tdsec"));
     const heads = all("#view-today .tdsec h2").map((h) => h.textContent).join("|");
+    check("a row's name is a link to its PR", $("#view-today .tdrow .tdname a.ghpr")?.getAttribute("href") === "https://github.com/sigp/lighthouse/pull/1");
     check("CI failing has its own section, after Your PRs", heads.startsWith("Your PRs 1|CI failing 1|Reviews 1"), heads);
     check("Open to review lists every PR, with no cap", heads.includes("Open to review 40") && all('#view-today [aria-label="Open to review"] .tdrow').length === 40, heads);
     check("the rail count takes CI failing but not Open to review", window.SBToday.count() === 3, window.SBToday.count());
@@ -55,6 +56,7 @@
     check("My open PRs shows every PR by group, Needs you first", groups === "Needs you 1|Ready to merge 1|Waiting on reviewers 1|Drafts 1", groups);
     check("the view tab counts the PRs, and a line counts the groups", $('#view-today [data-mode="board"] .nc')?.textContent === "4" && $(".bdsum")?.textContent === "4 open PRs: 1 needs you · 1 ready to merge · 1 waiting on reviewers · 1 draft.", $(".bdsum")?.textContent);
     let cards = all(".bdcard");
+    check("a card's name and title are links to the PR", cards[0].querySelector(".bdhead a.ghpr")?.getAttribute("href") === "https://github.com/sigp/lighthouse/pull/1" && cards[0].querySelector(".bdtitle a.ghpr")?.getAttribute("href") === "https://github.com/sigp/lighthouse/pull/1");
     check("a card shows CI, what to do and Claude's take from its review", cards[0].textContent.includes("CI fails (2)") && cards[0].querySelector(".bdtodo").textContent.includes("Fix CI") && cards[0].querySelector(".bdtake p")?.textContent === "The cache is not cleared on reorg." && cards[0].querySelector(".bdtakeh").textContent.includes("needs a change"), cards[0].textContent);
     check("an approved PR says who approved it", cards[1].textContent.includes("Approved by michael"));
     check("a card with nothing to do says so and has no Fix button", cards[2].textContent.includes("Nothing waits on you.") && !cards[2].querySelector('[data-bact="fix"]') && cards[2].textContent.includes("Waiting on jimmy"));

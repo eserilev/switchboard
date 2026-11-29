@@ -905,6 +905,10 @@ body.rail-wide .nav svg { width: 16px; height: 16px; }
 .tdmodes .nc { margin-left: 4px; color: var(--accent); font: 600 11px/1 var(--mono); }
 .bdbody { min-height: 0; overflow-y: auto; padding: 16px 20px 40px; outline: none; }
 .bdsum { margin: 0 0 14px; color: var(--muted); }
+/* A PR's name or number: a link to it on GitHub. */
+a.ghpr { color: inherit; text-decoration: none; border-bottom: 1px dotted color-mix(in srgb, currentColor 45%, transparent); cursor: pointer; }
+a.ghpr:hover { color: var(--accent); border-bottom-color: var(--accent); }
+.bdtitle a.ghpr { border-bottom: 0; }
 .bdadd { display: flex; gap: 8px; margin: 0 0 14px; max-width: 640px; }
 .bdadd input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); font: 13px/1.3 var(--body); }
 .bdcard.g-done { opacity: .8; border-left-color: var(--muted); }
