@@ -76,11 +76,28 @@ impl Paired {
     }
 }
 
+/// Tries a refused or unreachable address this many times. On an iPhone the first
+/// connection to the local network fails while iOS asks for leave to use it.
+const DIAL_TRIES: u32 = 3;
+const DIAL_GAP: Duration = Duration::from_millis(1500);
+
 fn dial(at: &str) -> Result<TcpStream, String> {
     let addr = at.to_socket_addrs().map_err(|e| format!("{at}: {e}"))?.next().ok_or(format!("{at}: no address"))?;
-    let tcp = TcpStream::connect_timeout(&addr, DIAL).map_err(|e| format!("can not reach {at}: {e}"))?;
-    let _ = tcp.set_nodelay(true);
-    Ok(tcp)
+    let mut k = 1;
+    loop {
+        match TcpStream::connect_timeout(&addr, DIAL) {
+            Ok(tcp) => {
+                let _ = tcp.set_nodelay(true);
+                return Ok(tcp);
+            }
+            Err(e) if k < DIAL_TRIES && e.kind() != std::io::ErrorKind::TimedOut => {
+                tracing::info!(target: "sb::phone", %at, err = %e, "connect again");
+                std::thread::sleep(DIAL_GAP);
+                k += 1;
+            }
+            Err(e) => return Err(format!("can not reach {at}: {e}. Is this phone on the same network as the computer?")),
+        }
+    }
 }
 
 /// A pairing that waits for Allow on the computer. Both screens show [`PairWait::code`].
@@ -108,9 +125,9 @@ impl PairWait {
     /// Waits for your answer on the computer, at most `time`.
     pub fn wait(mut self, time: Duration) -> Result<Paired, String> {
         self.tcp.set_read_timeout(Some(time)).map_err(|e| e.to_string())?;
-        let frame = self.open.recv(&mut &self.tcp, 4096).map_err(|_| "The computer said no, or the time ran out. Nothing was paired.".to_owned())?;
+        let frame = self.open.recv(&mut &self.tcp, 4096).map_err(|_| "The computer said no, or the time ran out. Nothing was paired. Run sb pair again and scan its new code.".to_owned())?;
         let v: Value = serde_json::from_slice(&frame).map_err(|_| "the computer's answer does not parse")?;
-        let id = v["id"].as_str().filter(|_| v["ok"] == true).ok_or("the computer refused this phone")?;
+        let id = v["id"].as_str().filter(|_| v["ok"] == true).ok_or("The computer refused this phone. Run sb pair again and scan its new code.")?;
         Ok(Paired {
             id: id.to_owned(),
             hub_key: session::hex(&self.qr.hub_key),
@@ -184,5 +201,80 @@ mod tests {
         assert_eq!(q.secret, [0xab; 32]);
         assert!(parse_qr("SWITCHBOARD1 zz").is_err());
         assert!(parse_qr(&format!("SWITCHBOARD1 {k} {k} nowhere 100.1.2.3:7800")).is_err());
+    }
+
+    #[test]
+    fn qr_text_in_upper_case_reads_the_same() {
+        // sb pair draws the code in upper case (QR's dense mode); a paste has lower case.
+        let t = format!("SWITCHBOARD1 {} {} 192.168.1.135:41000 192.168.1.135:7800", "ab".repeat(32), "cd".repeat(32));
+        assert_eq!(parse_qr(&t.to_uppercase()), parse_qr(&t));
+        assert!(parse_qr(&t).is_ok());
+        // Extra spaces and a line end from a paste are fine.
+        assert_eq!(parse_qr(&format!("  {}\n", t.replace(' ', "   "))), parse_qr(&t));
+    }
+
+    /// The stable-Rust part of the fuzzing (fuzz/phone_qr): random texts near a good
+    /// code give a code or an error, and an accepted code writes back to itself.
+    #[test]
+    fn qr_text_from_random_edits() {
+        let good = format!("SWITCHBOARD1 {} {} 10.0.0.1:41000 10.0.0.1:7800", "0f".repeat(32), "e1".repeat(32));
+        let alphabet = b" SWITCHBOARD1abcdefABCDEF0123456789.:[]\n\tz\xc3";
+        let mut seed: u64 = 0x5eed;
+        let mut rnd = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        for _ in 0..20_000 {
+            let mut b = good.clone().into_bytes();
+            for _ in 0..1 + rnd(4) {
+                let at = rnd(b.len() + 1);
+                match rnd(3) {
+                    0 if at < b.len() => b[at] = alphabet[rnd(alphabet.len())],
+                    1 if at < b.len() => {
+                        b.remove(at);
+                    }
+                    _ => b.insert(at, alphabet[rnd(alphabet.len())]),
+                }
+            }
+            let Ok(t) = String::from_utf8(b) else { continue };
+            if let Ok(q) = parse_qr(&t) {
+                let again = format!("SWITCHBOARD1 {} {} {} {}", session::hex(&q.hub_key), session::hex(&q.secret), q.pair_at, q.hub_at);
+                assert_eq!(parse_qr(&again).as_ref(), Ok(&q), "{t:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_pairing_file_is_private_and_reads_back() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("sb-phone-test-{}", std::process::id()));
+        let f = d.join("a/paired.json");
+        let k = session::keypair().unwrap();
+        let p = Paired { id: "d1".into(), hub_key: "ab".repeat(32), hub_at: "10.0.0.1:7800".into(), private: session::hex(&k.private), public: session::hex(&k.public) };
+        p.save(&f).unwrap();
+        assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600, "the private key is for this app only");
+        assert_eq!(Paired::load(&f), Some(p.clone()));
+        assert_eq!(p.key().unwrap().private, k.private);
+        // A broken or missing file is no pairing, not a crash.
+        std::fs::write(&f, b"{not json").unwrap();
+        assert_eq!(Paired::load(&f), None);
+        assert_eq!(Paired::load(&d.join("none.json")), None);
+        // A broken key is an error.
+        let bad = Paired { private: "zz".into(), ..p };
+        assert!(bad.key().is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_address_that_refuses_says_to_check_the_network() {
+        // A port nobody listens on: bind one, then drop it.
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let t = std::time::Instant::now();
+        let e = dial(&format!("127.0.0.1:{port}")).unwrap_err();
+        assert!(e.contains("same network"), "{e}");
+        // It tried again before it gave up (iOS's first try fails while it asks).
+        assert!(t.elapsed() >= DIAL_GAP * (DIAL_TRIES - 1), "{:?}", t.elapsed());
     }
 }

@@ -828,7 +828,7 @@ fn pair_run() -> Result<(), String> {
     let asking = p.wait(key, pairing::OPEN_FOR).ok_or("no phone came in 10 minutes")?;
     writeln!(&tty, "\n\"{}\" asks to pair. Its screen must show this code:\n\n    {}\n", asking.name, asking.code).map_err(|e| e.to_string())?;
     let yes = ask_line(&tty, "Does the phone show the same code? Type yes to allow it: ")?;
-    if yes != "yes" {
+    if !matches!(yes.to_lowercase().as_str(), "yes" | "y") {
         asking.refuse();
         return Err("refused. Nothing was added.".into());
     }
