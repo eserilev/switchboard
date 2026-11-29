@@ -91,7 +91,8 @@
   check("PRs loads the list once, from the hub", called("open_prs").length === 1 && $$("[data-pr]").length === 3);
   check("a PR card shows its number, title, author, size, age and state", (() => { const c = $$("[data-pr]")[0].textContent; return c.includes("lighthouse#10675") && c.includes("Update to consensus-specs") && c.includes("eserilev") && c.includes("+120 −4") && c.includes("1 h ago") && c.includes("needs review"); })());
   check("a PR with an open review says so, and a draft says draft", $$("[data-pr]")[1].textContent.includes("review open") && $$("[data-pr]")[1].textContent.includes("draft"));
-  check("two repos give repo chips", $$("[data-repo]").length === 3);
+  check("two repos give repo chips, by owner when they share a name", $$("[data-repo]").map((b) => b.textContent).join("|") === "All|sigp|ethereum-bounty");
+  check("cards name the owner when two repos share a name", $$("[data-pr]")[0].textContent.includes("sigp/lighthouse#10675") && $$("[data-pr]")[2].textContent.includes("ethereum-bounty/lighthouse#12"));
   await tap('[data-repo="ethereum-bounty/lighthouse"]');
   check("a repo chip shows only that repo", $$("[data-pr]").length === 1 && $("[data-pr]").textContent.includes("#12"));
   await tap('[data-repo=""]');
@@ -201,12 +202,27 @@
   await tap("[data-saysend]");
   check("Send sends your message to the agent and clears the field", called("pane_say").at(-1)?.[1].text === "Also run clippy." && called("pane_say").at(-1)[1].id === "p9" && $("[data-say]").value === "" && $$(".m-msg.you").at(-1).textContent === "Also run clippy.");
   const p9 = panes.find((x) => x.id === "p9");
+  const oldTail = p9.tail;
+  check("no Send what waits button", !$("[data-sayenter]") && !$$(".m button").some((b) => /what waits/i.test(b.textContent)));
+  // Claude Code's grey "Try …" hint in an empty prompt is no task.
   p9.lamp = "idle";
+  p9.tail = ["\x1b[38;5;244m" + "─".repeat(90), "\x1b[39m❯\xa0\x1b[2mTry\x1b[0m \x1b[2m\"fix lint errors\"\x1b[0m", "\x1b[38;5;244m" + "─".repeat(90)];
   emit("panes", panes);
   await wait(20);
-  check("a new agent offers to send the task in its prompt", !!$("[data-sayenter]"));
-  await tap("[data-sayenter]");
-  check("that presses Enter only", called("pane_say").at(-1)?.[1].text === "");
+  check("an empty prompt with its grey hint shows no waiting task", !$(".m-wait") && !$("[data-sayenter]"));
+  // A task that Fix it typed in: a card with its text and one button.
+  p9.tail = ["\x1b[38;5;244m" + "─".repeat(90), "\x1b[39m❯\xa0Fix this review note on PR #10566, src/a.rs:7:", "  the LevelDB path. Then run the tests.", "\x1b[38;5;244m" + "─".repeat(90), "  \x1b[38;5;220m⏵⏵\x1b[39m auto mode on"];
+  emit("panes", panes);
+  await wait(20);
+  check("a task that waits in the prompt is a card with its text", $(".m-wait")?.textContent.includes("A task waits in its prompt") && $(".m-wait .m-bub").textContent.includes("Fix this review note on PR #10566") && $(".m-wait .m-bub").textContent.includes("Then run the tests.") && !$(".m-wait").textContent.includes("auto mode"));
+  await tap(".m-wait [data-sayenter]");
+  check("Send it presses Enter only", called("pane_say").at(-1)?.[1].text === "" && called("pane_say").at(-1)[1].id === "p9");
+  p9.lamp = "working";
+  p9.tail = ["\x1b[38;5;174m✢\x1b[39m \x1b[38;5;174mPontificating… \x1b[38;5;246m(10m 1s · ↓\x1b[39m \x1b[38;5;246m29.0k tokens)\x1b[39m", "─".repeat(90), "❯\xa0"];
+  emit("panes", panes);
+  await wait(20);
+  check("a working agent shows how long, at the end of the stream", $(".m-working")?.textContent.trim() === "Working · 10m 1s" && !$(".m-wait"));
+  p9.tail = oldTail;
   p9.lamp = "needs";
   p9.permit = { id: "p9-1", summary: "Bash: rm -rf target" };
   emit("panes", panes);

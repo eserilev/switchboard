@@ -102,6 +102,12 @@
       return !s ? "" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
     };
     const DECISION = { APPROVED: "approved", CHANGES_REQUESTED: "changes asked", REVIEW_REQUIRED: "needs review" };
+    // A repo's short name, or owner/name when another repo of the list has the same name.
+    function repoLabel(repo, all) {
+      const name = repo.split("/").pop();
+      return all.filter((r) => r.split("/").pop().toLowerCase() === name.toLowerCase()).length > 1 ? repo : name;
+    }
+    const chipLabel = (repo, all) => (repoLabel(repo, all) === repo ? repo.split("/")[0] : repo.split("/").pop());
     function prsShown() {
       const q = S.find.trim().toLowerCase();
       return (S.prs?.prs || []).filter((x) => (!S.repo || x.repo === S.repo) && (!q || `#${x.number} ${x.title} ${x.author}`.toLowerCase().includes(q)));
@@ -111,8 +117,8 @@
       if (!v) return hubBar("<h1>PRs</h1>") + `<div class="body"><div class="m-empty">Loading…</div></div>`;
       if (v.error) return hubBar("<h1>PRs</h1>") + `<div class="body"><div class="m-empty">${esc(v.error)}</div></div>`;
       const repos = v.repos || [];
-      const chips = repos.length > 1 ? `<div class="chips" role="tablist" aria-label="Repos" style="padding:0 6px 8px"><button type="button" class="m-chip" role="tab" data-repo="" aria-selected="${!S.repo}">All</button>${repos.map((r) => `<button type="button" class="m-chip" role="tab" data-repo="${esc(r)}" aria-selected="${S.repo === r}">${esc(r.split("/").pop())}</button>`).join("")}</div>` : "";
-      const list = prsShown().map((x) => `<button type="button" class="card" data-pr="${esc(x.repo)}#${x.number}"><span class="k"><span>${esc(x.repo.split("/").pop())}#${x.number}${x.draft ? " · draft" : ""}</span><span>${x.review ? "review open" : esc(DECISION[x.decision] || "")}</span></span><span class="t1">${esc(x.title)}</span><span class="t2">${esc(x.author)} · +${x.additions} −${x.deletions} · ${esc(ago(x.updated))}</span></button>`).join("");
+      const chips = repos.length > 1 ? `<div class="chips" role="tablist" aria-label="Repos" style="padding:0 6px 8px"><button type="button" class="m-chip" role="tab" data-repo="" aria-selected="${!S.repo}">All</button>${repos.map((r) => `<button type="button" class="m-chip" role="tab" data-repo="${esc(r)}" aria-selected="${S.repo === r}">${esc(chipLabel(r, repos))}</button>`).join("")}</div>` : "";
+      const list = prsShown().map((x) => `<button type="button" class="card" data-pr="${esc(x.repo)}#${x.number}"><span class="k"><span>${esc(repoLabel(x.repo, [...new Set([...(v.repos || []), ...(v.prs || []).map((y) => y.repo)])]))}#${x.number}${x.draft ? " · draft" : ""}</span><span>${x.review ? "review open" : esc(DECISION[x.decision] || "")}</span></span><span class="t1">${esc(x.title)}</span><span class="t2">${esc(x.author)} · +${x.additions} −${x.deletions} · ${esc(ago(x.updated))}</span></button>`).join("");
       return hubBar("<h1>PRs</h1>") + `<div class="body"><div class="m-find"><input type="search" data-find value="${esc(S.find)}" aria-label="Find a PR" placeholder="Find by number, title or author"><button type="button" class="m-btn sm" data-reloadprs aria-label="Load the list again">↻</button></div>${chips}${list || `<div class="m-empty">No open PR${S.find ? " matches" : ""}.</div>`}</div>`;
     }
     function prSheet(key) {
@@ -438,8 +444,31 @@
         return `<details class="m-tool ${st}"><summary><span class="m-ti" aria-hidden="true">${st === "err" ? "✕" : st === "run" ? "•" : "✓"}</span><span class="m-tl">${esc(x.label)}</span></summary>${x.input ? `<pre class="m-block"><code>${esc(x.input)}</code></pre>` : ""}${x.output ? `<pre class="m-block out"><code>${esc(x.output)}</code></pre>` : ""}</details>`;
       }).join("");
       const more = c.more ? `<div class="t2 m-older">${c.more} older message${c.more > 1 ? "s" : ""} on the computer</div>` : "";
-      const tail = p.permit ? permitCard(p, "") : p.lamp === "working" ? `<div class="m-working" aria-live="polite"><span></span><span></span><span></span> Working</div>` : "";
+      const waiting = ["idle", "turn"].includes(p.lamp) && !p.permit ? promptText(p.tail) : "";
+      const busy = workingFor(p.tail);
+      const tail = p.permit ? permitCard(p, "")
+        : p.lamp === "working" ? `<div class="m-working" aria-live="polite"><span></span><span></span><span></span> Working${busy ? ` · ${esc(busy)}` : ""}</div>`
+        : waiting ? `<div class="m-wait"><div class="t2">A task waits in its prompt</div><div class="m-bub">${esc(waiting).replace(/\n/g, "<br>")}</div><button type="button" class="m-btn sm gold" data-sayenter>Send it</button></div>` : "";
       return more + (rows || `<div class="m-empty">No messages yet.</div>`) + tail;
+    }
+    // The text in the agent's prompt line (❯), with the lines that follow it up to the
+    // rule under the box. The grey "Try …" hint is dim (SGR 2): that is no text.
+    function promptText(tail) {
+      const raw = tail || [];
+      let at = -1;
+      for (let k = raw.length - 1; k >= 0; k--) if (plain(raw[k]).trimStart().replace(/^│\s*/, "").startsWith("❯")) { at = k; break; }
+      if (at < 0 || /❯[\s\xa0]*(\x1b\[[0-9;]*m)*\x1b\[2m/.test(raw[at])) return "";
+      const lines = [plain(raw[at]).replace(/^[\s│]*❯[\s\xa0]*/, "").replace(/\s*│\s*$/, "")];
+      for (let k = at + 1; k < raw.length && !CHROME.test(plain(raw[k])); k++) lines.push(plain(raw[k]).replace(/^[\s│]*/, "").replace(/\s*│\s*$/, ""));
+      return lines.join("\n").trim();
+    }
+    // "Working · 10m 1s", from the spinner line "✢ Pontificating… (10m 1s · ↓ 29.0k tokens)".
+    function workingFor(tail) {
+      for (const l of [...(tail || [])].reverse().map(plain)) {
+        const m = /…\s*\((\d+[hms](?:\s+\d+[ms])?)/.exec(l);
+        if (m) return m[1];
+      }
+      return "";
     }
     function agentScreen(p) {
       const waits = ["idle", "turn", "error", "limit"].includes(p.lamp) && !p.permit;
@@ -448,7 +477,7 @@
       const draft = S.drafts[p.id] || "";
       return `<div class="top m-chathead"><button type="button" class="back" data-go="agents" aria-label="Back">${svg("back")}</button><div class="m-who"><span class="t1">${esc(p.title || p.repo)}</span><span class="t2"><span class="dot st-${esc(p.lamp)}"></span>${esc(state)} · ${esc(p.branch || p.repo)}</span></div></div>
         <div class="body m-stream" data-stream>${stream(p)}</div>
-        <div class="m-composer">${waits && p.lamp === "idle" ? `<button type="button" class="m-enter" data-sayenter>Send the task in its prompt</button>` : ""}
+        <div class="m-composer">
           <div class="m-field"><textarea data-say rows="1" ${waits ? "" : "disabled"} aria-label="Your message to the agent" placeholder="${waits ? `Message ${esc(p.title || p.repo)}` : "You can write when it waits for you"}">${esc(draft)}</textarea>
           <button type="button" class="m-send" data-saysend aria-label="Send" ${waits && draft.trim() ? "" : "disabled"}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div></div>`;
     }

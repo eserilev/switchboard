@@ -205,5 +205,6 @@ body.sbm-on > *:not(.m):not(:has(.m)) { display: none !important; }
 .m .m-field textarea:disabled { opacity: .55; }
 .m .m-send { flex: none; width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--gold); color: var(--gold-ink); display: flex; align-items: center; justify-content: center; }
 .m .m-send:disabled { background: var(--line2); color: var(--dim); }
-.m .m-enter { align-self: flex-start; border: 1px solid var(--line2); border-radius: 14px; background: transparent; color: var(--fg2); font: 600 13px var(--sans); padding: 5px 12px; min-height: 32px; }
+.m .m-wait { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; margin-top: 4px; }
+.m .m-wait .m-bub { max-width: 85%; border: 1px dashed var(--line2); background: transparent; }
 .m .m-stream .permit { margin: 4px 0 0; }
