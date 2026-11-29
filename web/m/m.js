@@ -13,10 +13,9 @@
   const md = (s) => String(s ?? "").split(/\n\s*\n/).map((p) => `<p>${mdi(p.trim()).replace(/\n/g, "<br>")}</p>`).join("");
   const SEVS = ["must", "should", "nit", "question"];
   const noteKey = (sid, n) => `${sid}|${n.severity}|${n.file || ""}:${n.line || ""}|${n.text}`;
-  const LATER = [["Tomorrow", 1], ["Monday", "mon"], ["In a week", 7]];
   const ICON = {
-    today: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-    reviews: '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v9.5M18 15.5V9a3 3 0 0 0-3-3h-4"/>',
+    reviews: '<path d="M10 6h10M10 12h10M10 18h10"/><path d="M3.5 6l1.5 1.5L7.5 5M3.5 12l1.5 1.5 2.5-2.5M3.5 18l1.5 1.5 2.5-2.5"/>',
+    prs: '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v9.5M18 15.5V9a3 3 0 0 0-3-3h-4"/>',
     agents: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/>',
     you: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
     back: '<path d="M15 5l-7 7 7 7"/>',
@@ -27,6 +26,12 @@
   // One copy per page: a second mount (phone.js and m.js both try) gets the first one,
   // with its hub state updated.
   let mounted = null;
+  function theme() {
+    try { return localStorage.getItem("sbm.theme") || "system"; } catch (_) { return "system"; }
+  }
+  function saveTheme(v) {
+    try { localStorage.setItem("sbm.theme", v); } catch (_) {}
+  }
   function mount(root, api) {
     if (mounted) {
       if (api?.hub) mounted.setHub(api.hub);
@@ -38,7 +43,7 @@
     return mounted;
   }
   function mountOne(root, api) {
-    const S = { tab: "today", job: null, today: null, reviews: [], panes: [], view: null, diff: new Map(), sel: null, sheet: null, undo: null, hub: api.hub || { name: "hub", linked: true }, open: new Set() };
+    const S = { tab: "agents", prs: null, find: "", repo: "", theme: theme(), reviews: [], panes: [], view: null, diff: new Map(), sel: null, sheet: null, undo: null, hub: api.hub || { name: "hub", linked: true }, open: new Set() };
     root.classList.add("m");
     const call = (cmd, args) => api.call(cmd, args || {});
     const toast = (text, undo) => {
@@ -50,8 +55,8 @@
     const fail = (e) => toast(String(e?.message || e));
 
     // ---------- data ----------
-    async function loadToday() {
-      try { S.today = await call("today", { job: S.job }); } catch (e) { S.today = { error: String(e) }; }
+    async function loadPrs() {
+      try { S.prs = await call("open_prs"); } catch (e) { S.prs = { error: String(e?.message || e) }; }
       draw();
     }
     async function loadReviews() {
@@ -86,70 +91,37 @@
         <span class="hub" aria-label="${esc(h.linked ? `Linked to ${h.name}` : `Not linked to ${h.name}`)}"><span class="dot${h.linked ? " on" : ""}"></span>${esc(h.name)}${h.linked ? "" : esc(h.seen ? ` · last seen ${h.seen}` : " · not linked")}</span></div>`;
     }
     function tabs() {
-      const waiting = (S.today?.jobs || []).find((j) => j.name === (S.today?.job || "Everything"))?.count || 0;
       const needs = S.panes.filter((p) => p.permit || p.lamp === "needs").length;
       const t = (k, label, badge) => `<button type="button" data-tab="${k}"${S.tab === k ? ' aria-current="page"' : ""}>${svg(k)}${label}${badge ? `<span class="m-badge">${badge}</span>` : ""}</button>`;
-      return `<nav class="tabs" aria-label="Tabs">${t("today", "Today", waiting)}${t("reviews", "Reviews")}${t("agents", "Agents", needs)}${t("you", "You")}</nav>`;
+      return `<nav class="tabs" aria-label="Tabs">${t("agents", "Agents", needs)}${t("reviews", "Reviews")}${t("prs", "PRs")}${t("you", "You")}</nav>`;
     }
 
-    // ---------- Today (42.3) ----------
-    function todayScreen() {
-      const v = S.today;
-      if (!v) return hubBar("<h1>Today</h1>") + `<div class="body"><div class="m-empty">Loading…</div></div>`;
-      if (v.error) return hubBar("<h1>Today</h1>") + `<div class="body"><div class="m-empty">${esc(v.error)}</div></div>`;
-      const jobs = (v.jobs || []).length > 1 ? `<div class="chips" role="tablist" aria-label="Jobs" style="padding:0 6px 6px">${v.jobs.map((j) => `<button type="button" class="m-chip" role="tab" data-job="${esc(j.name)}" aria-selected="${j.name === v.job}">${esc(j.name)} ${j.count}</button>`).join("")}</div>` : "";
-      const secs = (v.sections || []).filter((s) => s.items.length);
-      const rows = secs.map((s) => `<section aria-label="${esc(s.title)}"><h2>${esc(s.title)} · ${s.items.length}</h2>${s.items.map((i) => {
-        const key = `${i.repo}#${i.number}#${i.section === "changed" ? "c" : ""}`;
-        const tags = (i.tags || []).map((t) => `<span class="tag">${esc(t)}</span>`).join(" ");
-        return `<div class="swipe" data-swipe="today" data-key="${esc(key)}"><div class="under"><span class="r">✓ Done</span><span class="l">Later</span></div>
-          <button type="button" class="card" data-item="${esc(key)}"><span class="k"><span>${esc(i.repo.split("/").pop())}#${i.number}</span>${tags}</span><span class="t1">${esc(i.line)}</span><span class="t2">${esc(i.title)}</span></button></div>`;
-      }).join("")}</section>`).join("");
-      const body = rows || `<div class="m-empty">All done for today.</div>`;
-      const tell = `<div class="m-tell"><textarea data-tellbox rows="1" aria-label="Tell Claude what is wrong with the list" placeholder="Tell Claude: “#9811 is not mine”"></textarea><button type="button" class="m-btn sm" data-tell>Tell</button></div>`;
-      return hubBar("<h1>Today</h1>") + `<div class="body">${tell}${jobs}${body}<p class="t2" style="padding:0 8px">Swipe right: Done · Swipe left: Later</p></div>`;
+    // ---------- PRs: the open PRs of the repos you follow ----------
+    const ago = (s) => {
+      const m = Math.max(0, Math.round((Date.now() / 1000 - s) / 60));
+      return !s ? "" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+    };
+    const DECISION = { APPROVED: "approved", CHANGES_REQUESTED: "changes asked", REVIEW_REQUIRED: "needs review" };
+    function prsShown() {
+      const q = S.find.trim().toLowerCase();
+      return (S.prs?.prs || []).filter((x) => (!S.repo || x.repo === S.repo) && (!q || `#${x.number} ${x.title} ${x.author}`.toLowerCase().includes(q)));
     }
-    const todayItem = (key) => (S.today?.sections || []).flatMap((s) => s.items).find((i) => `${i.repo}#${i.number}#${i.section === "changed" ? "c" : ""}` === key);
-    async function done(key) {
-      const i = todayItem(key);
-      if (!i) return;
-      const args = { repo: i.repo, number: i.number, changed: i.section === "changed" };
-      try {
-        await call("today_done", { ...args, on: true });
-        await loadToday();
-        haptic();
-        toast(`Done: #${i.number}`, () => call("today_done", { ...args, on: false }).then(loadToday));
-      } catch (e) { fail(e); }
+    function prsScreen() {
+      const v = S.prs;
+      if (!v) return hubBar("<h1>PRs</h1>") + `<div class="body"><div class="m-empty">Loading…</div></div>`;
+      if (v.error) return hubBar("<h1>PRs</h1>") + `<div class="body"><div class="m-empty">${esc(v.error)}</div></div>`;
+      const repos = v.repos || [];
+      const chips = repos.length > 1 ? `<div class="chips" role="tablist" aria-label="Repos" style="padding:0 6px 8px"><button type="button" class="m-chip" role="tab" data-repo="" aria-selected="${!S.repo}">All</button>${repos.map((r) => `<button type="button" class="m-chip" role="tab" data-repo="${esc(r)}" aria-selected="${S.repo === r}">${esc(r.split("/").pop())}</button>`).join("")}</div>` : "";
+      const list = prsShown().map((x) => `<button type="button" class="card" data-pr="${esc(x.repo)}#${x.number}"><span class="k"><span>${esc(x.repo.split("/").pop())}#${x.number}${x.draft ? " · draft" : ""}</span><span>${x.review ? "review open" : esc(DECISION[x.decision] || "")}</span></span><span class="t1">${esc(x.title)}</span><span class="t2">${esc(x.author)} · +${x.additions} −${x.deletions} · ${esc(ago(x.updated))}</span></button>`).join("");
+      return hubBar("<h1>PRs</h1>") + `<div class="body"><div class="m-find"><input type="search" data-find value="${esc(S.find)}" aria-label="Find a PR" placeholder="Find by number, title or author"><button type="button" class="m-btn sm" data-reloadprs aria-label="Load the list again">↻</button></div>${chips}${list || `<div class="m-empty">No open PR${S.find ? " matches" : ""}.</div>`}</div>`;
     }
-    function laterSheet(key) {
-      const i = todayItem(key);
-      if (!i) return;
-      S.sheet = { kind: "later", key, html: `<h3>Later: #${i.number}</h3>${LATER.map(([l, v], n) => `<button type="button" class="m-btn" data-later="${n}">${l}</button>`).join("")}<button type="button" class="m-btn" data-close>Cancel</button>` };
-      draw();
-    }
-    async function later(key, n) {
-      const i = todayItem(key);
-      if (!i) return;
-      const d = new Date();
-      d.setHours(9, 0, 0, 0);
-      const v = LATER[n][1];
-      if (v === "mon") d.setDate(d.getDate() + (((8 - d.getDay()) % 7) || 7));
-      else d.setDate(d.getDate() + v);
-      const args = { repo: i.repo, number: i.number, changed: i.section === "changed" };
-      S.sheet = null;
-      try {
-        await call("today_later", { ...args, until: Math.floor(d / 1000) });
-        await loadToday();
-        toast(`Later: #${i.number}`, () => call("today_later", { ...args, until: null }).then(loadToday));
-      } catch (e) { fail(e); }
-    }
-    function itemSheet(key) {
-      const i = todayItem(key);
-      if (!i) return;
-      const open = S.reviews.find((r) => r.repo === i.repo && r.number === i.number);
-      S.sheet = { kind: "item", html: `<h3>${esc(i.repo)}#${i.number}</h3><div class="t1">${esc(i.title)}</div><div class="m-what">${esc(i.line)}</div>
-        ${(i.detail || []).map((d) => `<div class="t2">${esc(d)}</div>`).join("")}${i.why ? `<div class="t2">${esc(i.why)}</div>` : ""}
-        <div class="row2">${open ? `<button type="button" class="m-btn gold" data-openrev="${esc(open.id)}">Open review</button>` : `<button type="button" class="m-btn gold" data-startrev="${esc(i.url)}">Start review</button>`}<button type="button" class="m-btn" data-close>Close</button></div>` };
+    function prSheet(key) {
+      const x = (S.prs?.prs || []).find((y) => `${y.repo}#${y.number}` === key);
+      if (!x) return;
+      if (x.review && review(x.review)) { S.view = { kind: "ov", id: x.review }; S.tab = "reviews"; draw(); return; }
+      S.sheet = { kind: "pr", html: `<h3>${esc(x.repo)}#${x.number}</h3><div class="t1">${esc(x.title)}</div><div class="t2">${esc(x.author)}${x.draft ? " · draft" : ""} · +${x.additions} −${x.deletions} · updated ${esc(ago(x.updated))}</div>
+        <div class="t2">Start review fetches the PR on the computer and has Claude write the guide. It takes a few minutes.</div>
+        <div class="row2"><button type="button" class="m-btn" data-close>Cancel</button><button type="button" class="m-btn gold" data-startrev="${esc(x.url)}">Start review</button></div>` };
       draw();
     }
 
@@ -161,7 +133,7 @@
         const st = r.status === "ready" ? `${n} steps · ${ok} reviewed` : esc(r.status);
         return `<button type="button" class="card" data-openrev="${esc(r.id)}"><span class="k"><span>${esc(r.repo.split("/").pop())}#${r.number}</span><span>${r.drafts.length ? `${r.drafts.length} draft${r.drafts.length > 1 ? "s" : ""}` : ""}</span></span><span class="t1">${esc(r.title)}</span><span class="t2">${st}</span></button>`;
       }).join("");
-      return hubBar("<h1>Reviews</h1>") + `<div class="body">${list || `<div class="m-empty">No open review. Start one from Today.</div>`}</div>`;
+      return hubBar("<h1>Reviews</h1>") + `<div class="body">${list || `<div class="m-empty">No open review. Start one from PRs.</div>`}</div>`;
     }
     function progress(r, cur) {
       const ss = steps(r);
@@ -235,7 +207,7 @@
           }
         });
         flush();
-        return `<div class="code"><div class="fh"><span class="path">${esc(sec.path).replaceAll("/", "/<wbr>")}</span><span style="margin-left:auto;white-space:nowrap">+${add} −${del}</span><button type="button" class="m-wide" data-wide aria-label="${S.wide ? "Close the wide code" : "Turn sideways for the full code"}">${S.wide ? "✕" : "Rotate"}</button></div>${out}</div>`;
+        return `<div class="code"><div class="fh"><span class="path">${esc(sec.path).replaceAll("/", "/<wbr>")}</span><span style="margin-left:auto;white-space:nowrap">+${add} −${del}</span><button type="button" class="m-wide${S.wide ? " x" : ""}" data-wide aria-label="${S.wide ? "Close the full-width code" : "Show the code at full width"}">${S.wide ? "✕" : "Expand"}</button></div>${out}</div>`;
       }).join("");
     }
     // Leading spaces and tabs become a left padding of at most 8 columns: a deep indent
@@ -404,24 +376,33 @@
       const needs = claude.filter((p) => p.permit || p.lamp === "needs");
       const rest = claude.filter((p) => !needs.includes(p));
       const group = (title, list) => list.length ? `<h2>${title} · ${list.length}</h2>${list.map((p) => `<button type="button" class="card" data-agent="${esc(p.id)}"><span class="k"><span>${esc(p.id)} · ${esc(p.repo)}</span><span class="st-${esc(p.lamp)}">${esc(p.lamp === "turn" ? "your turn" : p.lamp)}</span></span><span class="t1">${esc(name(p))}</span>${p.summary ? `<span class="t2">${esc(p.summary)}</span>` : ""}</button>`).join("")}` : "";
-      const permits = needs.map((p) => `<article class="permit"><div class="k"><span>${esc(p.id)} · ${esc(p.branch || p.repo)}</span></div><div class="t1">${esc(name(p))} ${p.permit ? "wants to run" : "needs you"}</div>${p.permit ? `<pre>${esc(p.permit.summary)}</pre><div class="row2"><button type="button" class="m-btn" data-permit="${esc(p.permit.id)}" data-allow="0">Deny</button><button type="button" class="m-btn gold" data-permit="${esc(p.permit.id)}" data-allow="1">Allow</button></div>` : `<div class="t2">${esc(p.summary || "It waits for you in its pane.")}</div>`}</article>`).join("");
+      const head = (p) => `<button type="button" class="m-plain" data-agent="${esc(p.id)}"><span class="k"><span>${esc(p.id)} · ${esc(p.branch || p.repo)}</span></span><span class="t1">${esc(name(p))}</span></button>`;
+      const permits = needs.map((p) => p.permit ? permitCard(p, head(p)) : `<article class="permit">${head(p)}<div class="t2">${esc(p.summary || "It waits for you in its pane.")}</div></article>`).join("");
       const working = rest.filter((p) => p.lamp === "working");
       const turn = rest.filter((p) => p.lamp === "turn");
       const other = rest.filter((p) => p.lamp !== "working" && p.lamp !== "turn");
       return hubBar("<h1>Agents</h1>") + `<div class="body">${needs.length ? `<h2 style="color:var(--gold)">Needs you · ${needs.length}</h2>${permits}` : ""}${group("Your turn", turn)}${group("Working", working)}${group("Other", other)}${claude.length ? "" : `<div class="m-empty">No agents on this hub.</div>`}</div>`;
     }
     // The agent's screen (42.5): its last lines, read only, and a box for your message.
+    // Lines of Claude Code's own frame: rules and boxes, the prompt, the status footer.
+    const CHROME = /^[\s─━│┃┌┐└┘├┤┬┴┼╭╮╯╰═║╔╗╚╝▔▁▏▕\-_]*$|^[\s│]*[❯>][\s│]*$|^\s*(⏵⏵|\? for shortcuts|esc to interrupt)|auto mode|bypass permissions|accept edits on/i;
+    const screenLines = (tail) => (tail || []).map(plain).map((l) => l.replace(/^[│┃]\s?|\s?[│┃]$/g, "").trimEnd()).filter((l) => l.trim() && !CHROME.test(l)).slice(-30);
+    // AskUserQuestion is a question for you, not a command: it has no Allow that means anything.
+    const isQuestion = (permit) => /^AskUserQuestion\b/.test(permit?.summary || "");
+    const permitCard = (p, head) => isQuestion(p.permit)
+      ? `<article class="permit">${head}<div class="t1">It asks you a question</div><div class="t2">Answer it in its pane on the computer: a phone can't pick an answer yet.</div></article>`
+      : `<article class="permit">${head}<div class="t1">It wants to run</div><pre>${esc(p.permit.summary)}</pre><div class="row2"><button type="button" class="m-btn" data-permit="${esc(p.permit.id)}" data-allow="0">Deny</button><button type="button" class="m-btn gold" data-permit="${esc(p.permit.id)}" data-allow="1">Allow</button></div></article>`;
     const plain = (s) => String(s).replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, "").replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
     function agentScreen(p) {
       const waits = ["idle", "turn", "error", "limit"].includes(p.lamp) && !p.permit;
-      const lines = (p.tail || []).map(plain).filter((l) => l.trim()).slice(-30);
-      const permit = p.permit ? `<article class="permit"><div class="t1">It wants to run</div><pre>${esc(p.permit.summary)}</pre><div class="row2"><button type="button" class="m-btn" data-permit="${esc(p.permit.id)}" data-allow="0">Deny</button><button type="button" class="m-btn gold" data-permit="${esc(p.permit.id)}" data-allow="1">Allow</button></div></article>` : "";
+      const lines = screenLines(p.tail);
+      const permit = p.permit ? permitCard(p, "") : "";
       const state = p.permit ? "waits for a permit" : { turn: "your turn", idle: "waits for you", working: "working", ended: "ended", needs: "needs you" }[p.lamp] || p.lamp;
       return hubBar(`<span class="t2" style="font-weight:600">${esc(p.id)} · ${esc(p.repo)}</span>`, "agents")
         + `<div class="body" style="padding:0 16px 16px"><h1 style="font-size:21px">${esc(p.title || p.repo)}</h1><div class="t2"><span class="st-${esc(p.lamp)}">${esc(state)}</span>${p.branch ? ` · ${esc(p.branch)}` : ""}</div>${permit}
           <h2 style="margin:14px 0 6px">Its screen</h2><pre class="m-screen" aria-label="The agent's last lines">${lines.length ? esc(lines.join("\n")) : "Nothing yet."}</pre></div>
-          <div class="bar" style="flex-direction:column"><textarea data-say aria-label="Your message to the agent" placeholder="${waits ? "Your message. It goes in with Enter." : "You can send when it waits for you."}" rows="2"></textarea>
-          <div style="display:flex;gap:8px"><button type="button" class="m-btn" data-sayenter ${waits ? "" : "disabled"} title="Press Enter in its prompt: sends a task that waits there">Send what waits</button><button type="button" class="m-btn gold" data-saysend ${waits ? "" : "disabled"}>Send</button></div></div>`;
+          <div class="bar" style="flex-direction:column"><textarea data-say ${waits ? "" : "disabled"} aria-label="Your message to the agent" placeholder="${waits ? "Your message. It goes in with Enter." : "You can send when it waits for you."}" rows="2"></textarea>
+          <div style="display:flex;gap:8px"><button type="button" class="m-btn" data-sayenter ${waits ? "" : "disabled"} title="Press Enter in its prompt: sends a task that waits there">Send what waits</button><button type="button" class="m-btn gold" data-saysend disabled>Send</button></div></div>`;
     }
     async function say(p, text) {
       try {
@@ -438,6 +419,7 @@
     function youScreen() {
       const h = S.hub;
       return hubBar("<h1>You</h1>") + `<div class="body"><div class="card"><span class="k"><span>Hub</span></span><span class="t1">${esc(h.name)}</span><span class="t2">${h.linked ? "Linked" : "Not linked"}${h.version ? ` · ${esc(h.version)}` : ""}</span></div>
+        <div class="card"><span class="k"><span>Look</span></span><div class="chips" role="radiogroup" aria-label="Light or dark">${[["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([k, l]) => `<button type="button" class="m-chip" role="radio" data-theme="${k}" aria-checked="${S.theme === k}" aria-selected="${S.theme === k}">${l}</button>`).join("")}</div></div>
         <div class="card"><span class="k"><span>This phone</span></span><span class="t2">You manage devices on the computer: <span class="m-mono">sb devices</span>.</span></div>
         ${api.unpair ? `<button type="button" class="m-btn" data-unpair>Remove this phone</button>` : ""}</div>`;
     }
@@ -448,13 +430,14 @@
       if (S.view?.kind === "step") { const r = review(S.view.id); if (r) return stepScreen(r, S.view.i); }
       if (S.view?.kind === "agent") { const p = S.panes.find((x) => x.id === S.view.id); if (p) return agentScreen(p); }
       S.view = null;
-      return { today: todayScreen, reviews: reviewsScreen, agents: agentsScreen, you: youScreen }[S.tab]() + tabs();
+      return { agents: agentsScreen, reviews: reviewsScreen, prs: prsScreen, you: youScreen }[S.tab]() + tabs();
     }
     function draw() {
       if (S.sheet?.paint) S.sheet.paint();
       const y = root.querySelector(".body")?.scrollTop || 0;
       const typed = root.querySelector(".sheet textarea")?.value;
       root.dataset.view = S.view?.kind || S.tab;
+      root.dataset.theme = S.theme;
       root.classList.toggle("wide", !!S.wide && S.view?.kind === "step");
       root.innerHTML = screen()
         + (S.sheet ? `<div class="scrim" data-scrim><div class="sheet" role="dialog" aria-modal="true">${S.sheet.html}</div></div>` : "")
@@ -478,12 +461,13 @@
       }
       const d = t.dataset;
       const { r, s } = cur();
-      if (d.tab) { S.tab = d.tab; S.view = null; S.sel = null; if (d.tab === "today") loadToday(); if (d.tab === "reviews") loadReviews(); if (d.tab === "agents") loadPanes(); draw(); return; }
+      if (d.tab) { S.tab = d.tab; S.view = null; S.sel = null; if (d.tab === "prs" && !S.prs) loadPrs(); if (d.tab === "reviews") loadReviews(); if (d.tab === "agents") loadPanes(); draw(); return; }
       if (d.go) { S.sel = null; if (d.go.startsWith("ov:")) S.view = { kind: "ov", id: d.go.slice(3) }; else { S.view = null; S.tab = d.go; } draw(); return; }
-      if (d.job !== undefined) { S.job = d.job; loadToday(); return; }
-      if (d.item) return itemSheet(d.item);
+      if (d.repo !== undefined) { S.repo = d.repo; draw(); return; }
+      if (d.pr) return prSheet(d.pr);
+      if (d.reloadprs !== undefined) { S.prs = null; draw(); loadPrs(); return; }
+      if (d.theme) { S.theme = d.theme; saveTheme(d.theme); draw(); return; }
       if (d.close !== undefined) { S.sheet = null; draw(); return; }
-      if (d.later) return later(S.sheet.key, +d.later);
       if (d.undo !== undefined) { const u = S.undo?.undo; S.undo = null; draw(); u?.(); return; }
       if (d.openrev) { S.sheet = null; S.view = { kind: "ov", id: d.openrev }; S.tab = "reviews"; draw(); return; }
       if (d.startrev) { S.sheet = null; call("review_open", { url: d.startrev, round_of: null }).then((id) => loadReviews().then(() => { S.view = { kind: "ov", id }; S.tab = "reviews"; draw(); })).catch(fail); return; }
@@ -496,13 +480,6 @@
         const p = S.panes.find((x) => x.id === S.view?.id);
         const text = d.saysend !== undefined ? root.querySelector("[data-say]")?.value.trim() || "" : "";
         if (p && (text || d.sayenter !== undefined)) say(p, text);
-        return;
-      }
-      if (d.tell !== undefined) {
-        const ta = root.querySelector("[data-tellbox]");
-        const text = ta?.value.trim();
-        if (!text) return;
-        call("today_tell", { text, job: S.today?.job || null }).then(() => { ta.value = ""; toast("Claude reads your note and sorts the list again."); }).catch(fail);
         return;
       }
       if (d.permit) { call("permit_answer", { permit: d.permit, allow: d.allow === "1" }).then(() => { haptic(); loadPanes(); }).catch(fail); return; }
@@ -540,6 +517,21 @@
       if (d.asknote !== undefined) { const n = notesOf(r, s.id, s.take).find((x) => x.key === nk); S.sel = n?.line && n.file ? { path: n.file, side: n.side, start: n.line, line: n.line } : S.sel; return askSheet(r, s, n ? `About your note "${n.text}": ` : ""); }
     });
 
+    root.addEventListener("input", (e) => {
+      if (e.target.matches("[data-find]")) {
+        S.find = e.target.value;
+        const at = e.target.selectionStart;
+        draw();
+        const f = root.querySelector("[data-find]");
+        f?.focus();
+        f?.setSelectionRange(at, at);
+      }
+      if (e.target.matches("[data-say]")) {
+        const b = root.querySelector("[data-saysend]");
+        if (b) b.disabled = !e.target.value.trim();
+      }
+    });
+
     // Swipes: a row follows the finger; past 80 px it acts. Every swipe also has a button.
     let drag = null;
     root.addEventListener("pointerdown", (e) => {
@@ -564,7 +556,6 @@
       if (!live || Math.abs(dx) < 80) return;
       const kind = row.dataset.swipe;
       const { r, s } = cur();
-      if (kind === "today") return dx > 0 ? done(row.dataset.key) : laterSheet(row.dataset.key);
       if (kind === "note" && r && s) return dx > 0 ? addNote(r, s, row.dataset.key) : dismiss(r, row.dataset.key, true);
       if (kind === "step" && r && dx < 0) return reviewed(r, S.view.i);
     };
@@ -584,13 +575,12 @@
     });
     api.listen?.("review_closed", (e) => { const id = e.payload ?? e; S.reviews = S.reviews.filter((r) => r.id !== (id.id || id)); draw(); });
     api.listen?.("panes", (e) => { const v = e.payload ?? e; if (Array.isArray(v)) { S.panes = v; draw(); } else loadPanes(); });
-    api.listen?.("today", () => loadToday());
 
-    // A link opens a screen: #today, #reviews, #agents, #you, #review/<id> (the overview)
+    // A link opens a screen: #agents, #reviews, #prs, #you, #review/<id> (the overview)
     // or #review/<id>/<step number from 1>. Notices and tests use it.
     function route() {
       const [what, id, n, part] = decodeURIComponent(location.hash.slice(1)).split("/");
-      if (["today", "reviews", "agents", "you"].includes(what)) { S.tab = what; S.view = null; }
+      if (["agents", "reviews", "prs", "you"].includes(what)) { S.tab = what; S.view = null; if (what === "prs" && !S.prs) loadPrs(); }
       else if (what === "review" && id) { S.tab = "reviews"; S.view = n ? { kind: "step", id, i: Math.max(0, +n - 1) } : { kind: "ov", id }; }
       else return;
       S.sel = null;
@@ -600,7 +590,6 @@
     }
     window.addEventListener("hashchange", route);
 
-    loadToday();
     loadPanes();
     loadReviews().then(route);
     draw();

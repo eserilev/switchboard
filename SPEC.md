@@ -3439,7 +3439,7 @@ A second agent reviewed the first version of this section against the code (`rem
 
 ## 42. Phone app design
 
-Status: the first screens are built in `web/m/` (`SBM.mount(el, { call, listen, hub, unpair })`): the tabs, Today with swipes and undo, Reviews, the overview, a step with the narrow diff, line selection, note cards with swipes, Comment, Ask, Reviewed, Finish review, Agents with permits, You, Tell Claude, Fix it, the agent's screen with your message, and the wide code (landscape, or Rotate; unified only). `web/phone.js` mounts them on a phone after pairing; links such as `#review/<id>/<step>` open a screen. Window checks run them at 390 × 844 in a frame (`web-tests/m.html`), with the desktop's `style.css` loaded as on a phone. Not built yet: Split in the wide code, drag handles (a second tap on the line button grows the selection instead), speech, Show me in Ask, the app lock, notices and the offline queue. The technical part is in 41. The HTML design: https://claude.ai/artifact/FS2RR1dfpP33FB5iLHvrMd (nine phone screens and two landscape ones).
+Status: the first screens are built in `web/m/` (`SBM.mount(el, { call, listen, hub, unpair })`): the tabs (Agents, Reviews, PRs, You), Reviews, the overview, a step with the narrow diff, line selection, note cards with swipes, Comment, Ask, Reviewed, Finish review, Agents with permits and questions, You with the look, the PRs list, Fix it, the agent's screen with your message, and the wide code (landscape, or Expand; unified only). `web/phone.js` mounts them on a phone after pairing; links such as `#review/<id>/<step>` open a screen. Window checks run them at 390 × 844 in a frame (`web-tests/m.html`), with the desktop's `style.css` loaded as on a phone. Not built yet: Split in the wide code, drag handles (a second tap on the line button grows the selection instead), speech, Show me in Ask, the app lock, notices and the offline queue. The technical part is in 41. The HTML design: https://claude.ai/artifact/FS2RR1dfpP33FB5iLHvrMd (nine phone screens and two landscape ones).
 
 The phone app is for the minutes away from the desk: review a PR step by step, judge Claude's notes, answer an agent, check Today. It is not a small desktop: no terminals by default, no file tree, no wide diffs.
 
@@ -3458,14 +3458,18 @@ A bottom tab bar with four tabs:
 
 | Tab | What |
 |---|---|
-| **Today** | The ranked list of 39, by job. A badge counts what waits on you. |
-| **Reviews** | The open reviews: guide state, steps reviewed, drafts. A **+** opens a PR by link or from Today. |
-| **Agents** | The agents of the hub: name, repo, state (working, needs you, idle). Permits and messages. |
-| **You** | The hub, its link, devices, notices, app lock. |
+| **Agents** | The agents of the hub: name, repo, state (needs you, your turn, working). Permits and messages. A badge counts what needs you. |
+| **Reviews** | The open reviews: guide state, steps reviewed, drafts. |
+| **PRs** | The open PRs of the repos you follow (Today's `only` and its jobs' repos), newest update first, from `open_prs`: a search box, a chip per repo, and one tap to open the review or start one. |
+| **You** | The hub, its link, the look (System, Light or Dark, kept on the phone), devices, notices, app lock. |
+
+The phone has no Today tab: on a phone you act on agents and reviews, and the PRs tab is the way into a new review. (The user's call, 2026-11-29.) Today stays on the desktop.
 
 The hub's name and link state sit at the top of every tab: a green dot when linked, grey with "last seen 2 min ago" when not.
 
-### 42.3 Today
+### 42.3 Today (desktop only now)
+
+The phone dropped this tab (42.2). The design below stays for a later return.
 
 - The sections and rows of 39, one column. A row: the PR or report number, the one line on what to do, the title, the severity chip or tags.
 - **Swipe right: Done. Swipe left: Later** (a sheet with Tomorrow, Monday, In a week). A short undo bar after each.

@@ -258,6 +258,22 @@ impl Hub {
         }
     }
 
+    /// `open_prs` (SPEC 42.2): the open PRs of the repos you follow, newest first,
+    /// each with its open review. The repos are Today's `only` and its jobs' repos.
+    pub fn open_prs(&self) -> Res<Value> {
+        let repos = self.config().today.limit_repos();
+        let Some(q) = crate::open_prs::search(&repos) else {
+            return Err("No repo to list. Put your repos in [today] only = [\"owner/name\"] in the config.".into());
+        };
+        let data = self.gh().graphql(&crate::open_prs::query(), crate::open_prs::vars(&q))?.unwrap_or(Value::Null);
+        let mut prs = crate::open_prs::parse(&data);
+        let reviews = self.reviews();
+        for p in &mut prs {
+            p.review = reviews.iter().find(|r| r.kind == "pr" && r.number == p.number && r.repo.eq_ignore_ascii_case(&p.repo)).map(|r| r.id.clone());
+        }
+        Ok(json!({ "repos": repos, "prs": prs }))
+    }
+
     /// `pane_say` (SPEC 42.5): your message to a Claude agent, from a window with no
     /// terminal (a phone). It goes in as one paste with Enter, as you would type it,
     /// and only when the agent waits for you: a paste into a turn that runs, or into

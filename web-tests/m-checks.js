@@ -26,18 +26,20 @@
     ] },
     steps: [{ id: "s1", checked: true, stale: false }], dismissed: [], drafts: [], threads: [], summary: "",
   };
-  const today = { job: "Everything", jobs: [{ name: "Everything", count: 2 }, { name: "Bug bounty", count: 1 }], sections: [
-    { key: "mine", title: "Your PRs", items: [{ repo: "sigp/lighthouse", number: 10510, title: "Don't penalize peers", line: "Reply to dknopik's open thread.", section: "mine", tags: [], url: "https://github.com/sigp/lighthouse/pull/10510", detail: [], why: "" }] },
-    { key: "reviews", title: "Reviews", items: [{ repo: "sigp/lighthouse", number: 10566, title: "Fix redb backend bugs", line: "Review asked of you 2 days ago.", section: "reviews", tags: ["tiny"], url: "https://github.com/sigp/lighthouse/pull/10566", detail: ["by eserilev"], why: "Ranked 1st" }] },
+  const prs = { repos: ["sigp/lighthouse", "ethereum-bounty/lighthouse"], prs: [
+    { repo: "sigp/lighthouse", number: 10675, title: "Update to consensus-specs v1.7.0-beta.5", url: "https://github.com/sigp/lighthouse/pull/10675", author: "eserilev", draft: false, updated: Math.floor(Date.now() / 1000) - 3600, decision: "REVIEW_REQUIRED", additions: 120, deletions: 4, review: null },
+    { repo: "sigp/lighthouse", number: 10566, title: "Fix redb backend bugs", url: "https://github.com/sigp/lighthouse/pull/10566", author: "michaelsproul", draft: true, updated: Math.floor(Date.now() / 1000) - 86400 * 2, decision: "", additions: 40, deletions: 9, review: "r1" },
+    { repo: "ethereum-bounty/lighthouse", number: 12, title: "Report: a panic in gossip", url: "https://github.com/ethereum-bounty/lighthouse/pull/12", author: "someone", draft: false, updated: 0, decision: "APPROVED", additions: 1, deletions: 1, review: null },
   ] };
   const panes = [
     { id: "p61", kind: "claude", repo: "lighthouse", branch: "redb-fixes", title: "#10566 redb fixes", lamp: "needs", permit: { id: "p61-1", summary: "Bash: cargo test -p store" }, summary: null },
+    { id: "p62", kind: "claude", repo: "switchboard", branch: "master", title: "switchboard", lamp: "needs", permit: { id: "p62-1", summary: "AskUserQuestion:" }, summary: null },
     { id: "p7", kind: "claude", repo: "lighthouse", branch: "x", title: "backfill", lamp: "working", permit: null, summary: "Running tests" },
-    { id: "p9", kind: "claude", repo: "lighthouse", branch: "fix", title: "#10566 fix", lamp: "turn", permit: null, summary: "Done.", tail: ["\x1b[32mtest result: ok\x1b[0m. 48 passed", "<b>Done.</b>", ""] },
+    { id: "p9", kind: "claude", repo: "lighthouse", branch: "fix", title: "#10566 fix", lamp: "turn", permit: null, summary: "Done.", tail: ["\x1b[32mtest result: ok\x1b[0m. 48 passed", "<b>Done.</b>", "", "─".repeat(120), "❯ ", "│ > │", "─".repeat(120), "  ⏵⏵ auto mode on (shift+tab to cycle)", "  ? for shortcuts"] },
     { id: "p3", kind: "nvim", repo: "x", lamp: "none" },
   ];
   const answers = {
-    today: () => today, reviews: () => [R, { ...R, id: "r2", kind: "local" }], panes: () => panes,
+    open_prs: () => prs, reviews: () => [R, { ...R, id: "r2", kind: "local" }], panes: () => panes,
     review_diff: () => ({ head: "abc", sections: [{ path: "src/a.rs", rows, ranges: [] }] }),
     review_ask: () => "t1", review_post_preview: () => ({ login: "me", token: "tok", newer: null, plan: {} }), review_post: () => "https://github.com/x",
     review_open: () => "r1",
@@ -64,32 +66,51 @@
   };
   const noSideScroll = () => document.documentElement.scrollWidth <= window.innerWidth && $$(".m .body").every((b) => b.scrollWidth <= b.clientWidth + 1);
 
-  // Today (42.3).
+  // The frame: Agents first (the user's order), then Reviews, PRs and You.
   check("a second mount gives the first copy, adds none, and moves it into the new root", again === ui && $$(".m").length === 1 && extra.contains(ui.root));
   document.body.insertBefore(ui.root, extra);
   extra.remove();
   check("the phone is at phone width", window.innerWidth === 390 && window.innerHeight === 844, [window.innerWidth, window.innerHeight]);
-  check("four tabs, Today first, with the hub on top", $$(".tabs button").map((b) => b.textContent.replace(/\d+/g, "").trim()).join() === "Today,Reviews,Agents,You" && $(".tabs [aria-current]").textContent.includes("Today") && $(".hub").textContent.includes("archlinux") && !!$(".hub .dot.on"));
-  check("Today shows the sections and rows, and the job tabs", $$(".m h2").map((h) => h.textContent).join("|") === "Your PRs · 1|Reviews · 1" && $$("[data-job]").length === 2 && $(".card .t1").textContent.includes("Reply to dknopik"));
+  check("four tabs, Agents first, with the hub on top", $$(".tabs button").map((b) => b.textContent.replace(/\d+/g, "").trim()).join() === "Agents,Reviews,PRs,You" && $(".tabs [aria-current]").textContent.includes("Agents") && $(".hub").textContent.includes("archlinux") && !!$(".hub .dot.on"));
+  check("no Today tab and no Today call", !$('[data-tab="today"]') && !called("today").length);
   check("touch targets are at least 44 px", $$(".tabs button, .m .card").every((b) => b.getBoundingClientRect().height >= 44));
-  $("[data-tellbox]").value = "#10510 is not mine";
-  await tap("[data-tell]");
-  check("Tell Claude sends your note for the job", called("today_tell").at(-1)?.[1].text === "#10510 is not mine" && called("today_tell").at(-1)[1].job === "Everything");
-  await swipe($('[data-swipe="today"]'), 140);
-  check("swipe right is Done, with an undo bar", called("today_done").at(-1)?.[1].number === 10510 && called("today_done").at(-1)[1].on === true && !!$(".undo [data-undo]"));
-  await tap(".undo [data-undo]");
-  check("Undo takes Done back", called("today_done").at(-1)?.[1].on === false);
-  await swipe($$('[data-swipe="today"]')[1], -140);
-  check("swipe left is Later, with a sheet", !!$(".sheet") && $(".sheet h3").textContent.startsWith("Later"));
-  await tap('[data-later="0"]');
-  const lt = called("today_later").at(-1)?.[1];
-  check("Later sets a time tomorrow at 9", lt?.number === 10566 && new Date(lt.until * 1000).getHours() === 9 && lt.until * 1000 > Date.now());
-  await tap($$(".card[data-item]")[0]);
-  check("a tap on an item with no review offers Start review", !!$(".sheet [data-startrev]"), $(".sheet")?.innerHTML);
-  await tap(".sheet [data-close]");
-  await tap($$(".card[data-item]")[1]);
-  check("a tap on an item with a review offers Open review", !!$(".sheet [data-openrev]"), $(".sheet")?.innerHTML);
-  await tap(".sheet [data-close]");
+
+  // PRs: the open PRs of the repos you follow.
+  await tap('[data-tab="prs"]');
+  await wait(40);
+  check("PRs loads the list once, from the hub", called("open_prs").length === 1 && $$("[data-pr]").length === 3);
+  check("a PR card shows its number, title, author, size, age and state", (() => { const c = $$("[data-pr]")[0].textContent; return c.includes("lighthouse#10675") && c.includes("Update to consensus-specs") && c.includes("eserilev") && c.includes("+120 −4") && c.includes("1 h ago") && c.includes("needs review"); })());
+  check("a PR with an open review says so, and a draft says draft", $$("[data-pr]")[1].textContent.includes("review open") && $$("[data-pr]")[1].textContent.includes("draft"));
+  check("two repos give repo chips", $$("[data-repo]").length === 3);
+  await tap('[data-repo="ethereum-bounty/lighthouse"]');
+  check("a repo chip shows only that repo", $$("[data-pr]").length === 1 && $("[data-pr]").textContent.includes("#12"));
+  await tap('[data-repo=""]');
+  const find = $("[data-find]");
+  find.value = "redb";
+  find.dispatchEvent(new Event("input", { bubbles: true }));
+  await wait(30);
+  check("the search finds by title, and keeps the keyboard", $$("[data-pr]").length === 1 && $("[data-pr]").textContent.includes("10566") && document.activeElement === $("[data-find]"));
+  $("[data-find]").value = "#10675";
+  $("[data-find]").dispatchEvent(new Event("input", { bubbles: true }));
+  await wait(30);
+  check("the search finds by number", $$("[data-pr]").length === 1 && $("[data-pr]").textContent.includes("10675"));
+  $("[data-find]").value = "";
+  $("[data-find]").dispatchEvent(new Event("input", { bubbles: true }));
+  await wait(30);
+  await tap('[data-pr="sigp/lighthouse#10675"]');
+  check("a PR with no review offers Start review in a sheet", $(".sheet h3")?.textContent === "sigp/lighthouse#10675" && !!$(".sheet [data-startrev]"));
+  await tap(".sheet [data-startrev]");
+  await wait(60);
+  check("Start review opens the review on the hub and shows it", called("review_open").at(-1)?.[1].url === "https://github.com/sigp/lighthouse/pull/10675" && $(".m h1")?.textContent === "Fix redb backend bugs");
+  await tap('[data-go="reviews"]');
+  await tap('[data-tab="prs"]');
+  await tap('[data-pr="sigp/lighthouse#10566"]');
+  check("a PR with an open review opens it at once", !$(".sheet") && $(".m h1")?.textContent === "Fix redb backend bugs");
+  await tap('[data-go="reviews"]');
+  await tap('[data-tab="prs"]');
+  await tap("[data-reloadprs]");
+  await wait(40);
+  check("↻ loads the list again", called("open_prs").length === 2);
 
   // Reviews (42.4).
   await tap('[data-tab="reviews"]');
@@ -140,19 +161,25 @@
   await wait(40);
   const w = called("review_work").at(-1)?.[1];
   check("Start agent starts the work with that task and shows the agent", w?.id === "r1" && w.task.includes(note.text) && $(".top").textContent.includes("p9") && $(".undo").textContent.includes("redb-fixes"));
+  check("the agent's screen drops Claude Code's frame: rules, the prompt box and the footer", !/[─━]{3}/.test($(".m-screen").textContent) && !$(".m-screen").textContent.includes("❯") && !$(".m-screen").textContent.includes("auto mode") && !$(".m-screen").textContent.includes("for shortcuts"), $(".m-screen").textContent);
   check("the agent's screen shows its last lines as text, with no colour codes or markup", $(".m-screen").textContent.includes("test result: ok. 48 passed") && !$(".m-screen").textContent.includes("\x1b") && !$(".m-screen b") && $(".m-screen").textContent.includes("<b>Done.</b>"));
   await tap("[data-sayenter]");
   check("Send what waits presses Enter only", called("pane_say").at(-1)?.[1].id === "p9" && called("pane_say").at(-1)[1].text === "");
+  check("Send waits for text", $("[data-saysend]").disabled);
   $("[data-say]").value = "Also run clippy.";
+  $("[data-say]").dispatchEvent(new Event("input", { bubbles: true }));
+  check("text in the box wakes Send", !$("[data-saysend]").disabled);
   await tap("[data-saysend]");
   check("Send sends your message to the agent", called("pane_say").at(-1)?.[1].text === "Also run clippy.");
   await tap('[data-go="agents"]');
   location.hash = "#review/r1/2";
   await wait(60);
 
-  // Wide code: Rotate shows only the lines, unwrapped, with a sideways scroll in the box.
+  // Wide code: Expand shows only the lines, unwrapped, with a sideways scroll in the box.
+  check("the button says Expand", $(".m-wide").textContent === "Expand");
   await tap(".m-wide");
-  check("Rotate shows only the lines, unwrapped", $(".m").classList.contains("wide") && getComputedStyle($(".row .tx")).whiteSpace === "pre" && getComputedStyle($(".m .bar")).display === "none" && getComputedStyle($(".m h1")).display === "none");
+  check("the ✕ is a fixed round button", (() => { const b = $(".m-wide"); const r = b.getBoundingClientRect(); return b.textContent === "✕" && Math.round(r.width) === 30 && Math.round(r.height) === 30; })());
+  check("Expand shows only the lines, unwrapped", $(".m").classList.contains("wide") && getComputedStyle($(".row .tx")).whiteSpace === "pre" && getComputedStyle($(".m .bar")).display === "none" && getComputedStyle($(".m h1")).display === "none");
   check("the wide view keeps the page from scrolling sideways", document.documentElement.scrollWidth <= window.innerWidth);
   await tap(".m-wide");
   check("✕ closes the wide view", !$(".m").classList.contains("wide") && getComputedStyle($(".row .tx")).whiteSpace === "pre-wrap");
@@ -201,21 +228,48 @@
   await tap('[data-go="reviews"]');
   await tap('[data-tab="agents"]');
   check("Agents puts the permit first, with Allow and Deny", $$(".m h2")[0].textContent.startsWith("Needs you") && $(".permit pre").textContent === "Bash: cargo test -p store" && $$(".card").length === 2 && $$(".m h2")[1].textContent === "Your turn · 1");
-  check("the tab bar counts what needs you", $('[data-tab="agents"] .m-badge')?.textContent === "1");
+  check("a question from an agent says so, with no Allow or Deny", (() => { const q = $$(".permit")[1]; return q.textContent.includes("asks you a question") && !q.querySelector("[data-permit]") && !q.textContent.includes("AskUserQuestion"); })());
+  check("the tab bar counts what needs you", $('[data-tab="agents"] .m-badge')?.textContent === "2");
   await tap('[data-permit][data-allow="1"]');
   check("Allow answers the permit", called("permit_answer").at(-1)?.[1].permit === "p61-1" && called("permit_answer").at(-1)[1].allow === true);
   await tap('[data-agent="p7"]');
-  check("a working agent's screen takes no message yet", $("[data-saysend]").disabled && $("[data-say]").placeholder.includes("when it waits"));
+  check("a working agent's screen takes no message yet", $("[data-saysend]").disabled && $("[data-say]").disabled && $("[data-say]").placeholder.includes("when it waits"));
   await tap('[data-go="agents"]');
   // You (42.6).
   await tap('[data-tab="you"]');
   check("You shows the hub", $(".body").textContent.includes("archlinux") && $(".body").textContent.includes("Linked"));
   ui.setHub({ linked: false, seen: "2 min ago" });
   check("a lost link shows grey with last seen", !$(".hub .dot.on") && $(".hub").textContent.includes("last seen 2 min ago"));
-  check("no text from the hub becomes markup", (() => { today.sections[0].items[0].line = "<img src=x onerror=window.__x=1>"; return true; })());
-  await tap('[data-tab="today"]');
+  // The look: System, Light or Dark, kept on this phone.
+  check("the look is System at first", $('button[data-theme="system"]').getAttribute("aria-checked") === "true" && $(".m").dataset.theme === "system");
+  await tap('button[data-theme="light"]');
+  check("Light gives the light colours whatever the phone says", $(".m").dataset.theme === "light" && getComputedStyle($(".m")).backgroundColor === "rgb(247, 247, 245)");
+  await tap('button[data-theme="dark"]');
+  check("Dark gives the dark colours whatever the phone says", $(".m").dataset.theme === "dark" && getComputedStyle($(".m")).backgroundColor === "rgb(17, 21, 28)");
+  check("the look is kept on the phone", (() => { try { return localStorage.getItem("sbm.theme") === "dark"; } catch (_) { return true; } })());
+  await tap('button[data-theme="system"]');
+
+  check("no text from the hub becomes markup", (() => { prs.prs[0].title = "<img src=x onerror=window.__x=1>"; return true; })());
+  await tap('[data-tab="prs"]');
+  await tap("[data-reloadprs]");
   await wait(40);
   check("no script from the hub runs", window.__x === undefined && !$(".m img"));
+  {
+    let seed = 7;
+    const rnd = (n) => ((seed = (seed * 1103515245 + 12345) % 2147483648), seed % n);
+    const frame = "─━│┃┌┐└┘├┤┬┴┼╭╮╯╰═║╔╗╚╝ ";
+    let bad = null;
+    for (let k = 0; k < 300 && !bad; k++) {
+      const junk = Array.from({ length: 1 + rnd(150) }, () => frame[rnd(frame.length)]).join("");
+      const word = `w${k} ok`;
+      panes.find((x) => x.id === "p9").tail = [junk, `│ ${word} │`, junk];
+      ui.state.view = { kind: "agent", id: "p9" };
+      emit("panes", panes);
+      const txt = $(".m-screen")?.textContent || "";
+      if (/[─━═]/.test(txt) || !txt.includes(word)) bad = [junk, txt];
+    }
+    check("random frame lines never show, and the words inside a box always do", !bad, bad);
+  }
   check("no page error", !window.__errors?.length, window.__errors);
 
   const pre = document.createElement("pre");
