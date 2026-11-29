@@ -490,7 +490,7 @@
     const toolState = (x) => (x.output === null || x.output === undefined ? "run" : x.error ? "err" : "ok");
     const toolRow = (x) => {
       const st = toolState(x);
-      return `<details class="m-tool ${st}" data-k="${esc(x.id)}"><summary><span class="m-ti" aria-hidden="true">${st === "err" ? "✕" : st === "run" ? "•" : "✓"}</span><span class="m-tl">${esc(x.label)}</span></summary>${x.input ? `<pre class="m-block"><code>${esc(x.input)}</code></pre>` : ""}${x.output ? `<pre class="m-block out"><code>${esc(x.output)}</code></pre>` : ""}</details>`;
+      return `<details class="m-tool ${st}" data-k="${esc(x.id)}"${S.open.has(`tool|${x.id}`) ? " open" : ""}><summary><span class="m-ti" aria-hidden="true">${st === "err" ? "✕" : st === "run" ? "•" : "✓"}</span><span class="m-tl">${esc(x.label)}</span></summary>${x.input ? `<pre class="m-block"><code>${esc(x.input)}</code></pre>` : ""}${x.output ? `<pre class="m-block out"><code>${esc(x.output)}</code></pre>` : ""}</details>`;
     };
     // Three or more tools in a row fold into one "Used 5 tools" row. One that still
     // runs stays out of the fold, so you see what it does now.
@@ -499,7 +499,7 @@
       const done = run.filter((x) => toolState(x) !== "run");
       if (done.length < 3) return run.map(toolRow).join("");
       const errs = done.filter((x) => x.error).length;
-      return `<details class="m-tool m-tools ${errs ? "err" : "ok"}" data-k="run-${esc(done[0].id)}"><summary><span class="m-ti" aria-hidden="true">${errs ? "✕" : "✓"}</span><span class="m-tl">Used ${done.length} tools${errs ? ` · ${errs} failed` : ""}</span></summary><div class="m-toolrun">${done.map(toolRow).join("")}</div></details>` + live.map(toolRow).join("");
+      return `<details class="m-tool m-tools ${errs ? "err" : "ok"}" data-k="run-${esc(done[0].id)}"${S.open.has(`tool|run-${done[0].id}`) ? " open" : ""}><summary><span class="m-ti" aria-hidden="true">${errs ? "✕" : "✓"}</span><span class="m-tl">Used ${done.length} tools${errs ? ` · ${errs} failed` : ""}</span></summary><div class="m-toolrun">${done.map(toolRow).join("")}</div></details>` + live.map(toolRow).join("");
     }
     function stream(p) {
       const c = S.chat.get(p.id);
@@ -750,8 +750,9 @@
     });
 
     root.addEventListener("toggle", (e) => {
-      const f = e.target.closest?.("[data-fold]");
-      if (f && e.target === f) S.open[f.open ? "add" : "delete"](`fold|${f.dataset.fold}`);
+      // An open tool row or fold stays open across every redraw of the chat.
+      const t = e.target;
+      if (t.matches?.("details.m-tool[data-k]")) S.open[t.open ? "add" : "delete"](`tool|${t.dataset.k}`);
     }, true);
     root.addEventListener("input", (e) => {
       if (e.target.matches("[data-find]")) {
