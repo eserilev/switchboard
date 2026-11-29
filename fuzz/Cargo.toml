@@ -1,0 +1,39 @@
+[package]
+name = "switchboard-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+arbitrary = { version = "1", features = ["derive"] }
+session = { path = "../crates/session" }
+switchboard-core = { path = "../crates/core" }
+
+# Not in the main workspace: it needs nightly Rust (cargo fuzz).
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "hub_accept"
+path = "fuzz_targets/hub_accept.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "frames"
+path = "fuzz_targets/frames.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "phone_qr"
+path = "fuzz_targets/phone_qr.rs"
+test = false
+doc = false
+bench = false
