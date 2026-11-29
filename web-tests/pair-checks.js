@@ -5,9 +5,10 @@
 (async () => {
   const results = [];
   const check = (name, ok, info) => results.push({ name, ok: !!ok, info: ok ? undefined : info });
-  const tick = () => new Promise((r) => setTimeout(r, 0));
+  // The fake answers at once, so the screen settles in microtasks: no timers, so
+  // headless Chromium's virtual time budget is never spent.
   const settle = async () => {
-    for (let k = 0; k < 6; k++) await tick();
+    for (let k = 0; k < 40; k++) await null;
   };
   const $ = (s) => document.querySelector(s);
   const count = (cmd) => PAIR.calls.filter((c) => c[0] === cmd).length;

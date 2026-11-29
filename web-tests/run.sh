@@ -24,7 +24,7 @@ TZ="${SB_TEST_TZ:-America/New_York}" "$browser" --headless --disable-gpu --no-sa
 # Today alone: its sections and the board of your open PRs.
 "$browser" --headless --disable-gpu --no-sandbox --allow-file-access-from-files --window-size=1400,1000 --virtual-time-budget=20000 --dump-dom "file://$here/today.html" 2>/dev/null >"$work/today.html"
 # The pairing screen of the phone app.
-"$browser" --headless --disable-gpu --no-sandbox --allow-file-access-from-files --window-size=500,844 --virtual-time-budget=20000 --dump-dom "file://$here/pair.html" 2>/dev/null >"$work/pair.html"
+"$browser" --headless --disable-gpu --no-sandbox --allow-file-access-from-files --window-size=500,844 --virtual-time-budget=60000 --dump-dom "file://$here/pair.html" 2>/dev/null >"$work/pair.html"
 python3 - "$work/dom.html" "$work/m.html" "$work/pair.html" "$work/today.html" <<'PY'
 import html, json, re, sys
 results = []
