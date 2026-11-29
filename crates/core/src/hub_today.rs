@@ -206,8 +206,33 @@ pub fn fetch(gh: &dyn Gh, me: &str, cfg: &today::TodayCfg, t: u64) -> (Option<Da
             Err(e) => errors.push(e),
         }
     }
+    // Open to review: the open PRs of others in the repos of your open PRs that still
+    // wait for a review: the oldest 25 and the newest 25 of each, for up to 5 repos.
+    let mut mine: Vec<String> = data.open.iter().filter(|p| p.author.eq_ignore_ascii_case(me)).map(|p| p.repo.clone()).collect();
+    mine.sort();
+    mine.dedup();
+    let pool_q: Vec<String> = mine.iter().take(5).flat_map(|r| [pool_search(me, r, "asc"), pool_search(me, r, "desc")]).collect();
+    let pool: Vec<Res<Vec<today::Pr>>> = std::thread::scope(|s| {
+        let hs: Vec<_> = pool_q.iter().map(|q| s.spawn(move || search(gh, q))).collect();
+        hs.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("a search stopped".into()))).collect()
+    });
+    for r in pool {
+        match r {
+            Ok(mut prs) => {
+                prs.retain(|p| cfg.reads(&p.repo));
+                data.pool.extend(prs);
+            }
+            Err(e) => errors.push(e),
+        }
+    }
     let err = (!errors.is_empty()).then(|| format!("Some of GitHub did not load: {}", errors[0]));
     (Some(data), err)
+}
+
+/// The search of Open to review in one repo: open, not a draft, not yours, and no
+/// approving review yet.
+pub fn pool_search(me: &str, repo: &str, order: &str) -> String {
+    format!("repo:{repo} is:pr is:open draft:false -author:{me} review:required sort:created-{order}")
 }
 
 impl Hub {
@@ -579,6 +604,52 @@ impl Hub {
             o.insert("reply".into(), json!(reply));
         }
         Ok(out)
+    }
+
+    /// The board of Your open PRs: every open PR of yours from the last refresh,
+    /// with its Switchboard review when one is open (its take: verdict, summary and
+    /// steps), so the board can show Claude's summary next to the PR's state.
+    pub fn today_board(&self) -> Res<Value> {
+        self.today_restore();
+        let cfg = self.config().today;
+        let (data, me, meta) = {
+            let st = self.today.lock().unwrap();
+            let meta = json!({ "login": st.me, "updated": st.fetched, "refreshing": st.running, "error": st.error, "loaded": st.data.is_some() });
+            (st.data.clone(), st.me.clone(), meta)
+        };
+        let cards = match (data, me) {
+            (Some(d), Some(me)) => today::board(&d, &Ctx { cfg: &cfg, me: me.to_lowercase(), now: now() }),
+            _ => vec![],
+        };
+        let reviews: Vec<(String, u64, Value)> = self
+            .reviews
+            .lock()
+            .unwrap()
+            .values()
+            .map(|r| {
+                let guide: Value = r.row.guide.as_deref().and_then(|g| serde_json::from_str(g).ok()).unwrap_or(Value::Null);
+                let take = &guide["take"];
+                let v = json!({
+                    "id": r.row.id, "status": r.status, "round": r.row.round,
+                    "verdict": take["verdict"], "summary": take["summary"],
+                    "notes": take["notes"].as_array().map(|n| n.len()).unwrap_or(0),
+                    "steps": guide["steps"].as_array().map(|s| s.len()).unwrap_or(0),
+                });
+                (r.row.repo.to_lowercase(), r.row.number, v)
+            })
+            .collect();
+        let out: Vec<Value> = cards
+            .into_iter()
+            .map(|c| {
+                let review = reviews.iter().find(|(repo, n, _)| *repo == c.repo.to_lowercase() && *n == c.number).map(|(_, _, v)| v.clone());
+                let mut v = serde_json::to_value(&c).unwrap_or(Value::Null);
+                v["review"] = review.unwrap_or(Value::Null);
+                v
+            })
+            .collect();
+        let mut meta = meta;
+        meta["cards"] = json!(out);
+        Ok(meta)
     }
 
     pub fn today_refresh_now(&self) -> Res<()> {

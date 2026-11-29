@@ -354,7 +354,12 @@ pub fn parse_search(data: &Value) -> Vec<Pr> {
 #[serde(rename_all = "lowercase")]
 pub enum Section {
     Mine,
+    /// Your PRs whose first problem is a failing check: their own section, so the
+    /// CI rows do not hide the rest.
+    Ci,
     Reviews,
+    /// Open PRs of others in your repos with no review yet (`Data::pool`).
+    Pool,
     Area,
     /// Issues assigned to you, or asking you by name (SPEC 39.13.3).
     Assigned,
@@ -368,7 +373,9 @@ impl Section {
     pub fn title(self) -> &'static str {
         match self {
             Section::Mine => "Your PRs",
+            Section::Ci => "CI failing",
             Section::Reviews => "Reviews",
+            Section::Pool => "Open to review",
             Section::Area => "In your area",
             Section::Assigned => "For you",
             Section::Triage => "Needs triage",
@@ -377,10 +384,21 @@ impl Section {
             Section::Changed => "What changed",
         }
     }
-    pub const ALL: [Section; 8] = [Section::Mine, Section::Reviews, Section::Area, Section::Assigned, Section::Triage, Section::Waiting, Section::Poc, Section::Changed];
+    pub const ALL: [Section; 10] = [
+        Section::Mine,
+        Section::Ci,
+        Section::Reviews,
+        Section::Area,
+        Section::Assigned,
+        Section::Triage,
+        Section::Pool,
+        Section::Waiting,
+        Section::Poc,
+        Section::Changed,
+    ];
     /// The sections that a tab counts: what waits on you.
     pub fn counts(self) -> bool {
-        matches!(self, Section::Mine | Section::Reviews | Section::Assigned | Section::Triage)
+        matches!(self, Section::Mine | Section::Ci | Section::Reviews | Section::Assigned | Section::Triage)
     }
 }
 
@@ -490,6 +508,10 @@ pub struct Data {
     /// Open PRs of the jobs that read every open item.
     #[serde(default)]
     pub wide_prs: Vec<Pr>,
+    /// Open PRs of others in the repos of your open PRs that still need a review:
+    /// the pool of work you could pick up (Open to review).
+    #[serde(default)]
+    pub pool: Vec<Pr>,
 }
 
 fn has_label(pr: &Pr, list: &[String]) -> Option<String> {
@@ -864,6 +886,8 @@ pub fn items(data: &Data, breaks: &[Break], ctx: &Ctx) -> Vec<Item> {
             continue;
         }
         reasons.sort_by_key(|r| std::cmp::Reverse(r.weight));
+        // A PR of yours whose first problem is CI goes to its own section.
+        let section = if section == Section::Mine && reasons[0].rule.starts_with("ci_") { Section::Ci } else { section };
         if release {
             let l = has_label(pr, &rules.release_labels).or_else(|| pr.milestone.clone()).unwrap_or_default();
             tags.push(l);
@@ -894,6 +918,14 @@ pub fn items(data: &Data, breaks: &[Break], ctx: &Ctx) -> Vec<Item> {
             issue: false,
             wide: false,
         });
+    }
+    // Open to review: every open PR of others in your repos that still waits for a
+    // review, oldest first in the rank. No cap: it is the pool of work.
+    for pr in &data.pool {
+        if pr.state != "OPEN" || pr.draft || ctx.mine(&pr.author) || !seen.insert((pr.repo.to_lowercase(), pr.number)) {
+            continue;
+        }
+        out.push(pool_item(pr, ctx));
     }
     // What changed: the last 3 days.
     let since = ctx.now.saturating_sub(3 * 86400);
@@ -926,6 +958,165 @@ pub fn items(data: &Data, breaks: &[Break], ctx: &Ctx) -> Vec<Item> {
     // A list fetched before `only` changed: drop the repos it leaves out now.
     out.retain(|i| ctx.cfg.reads(&i.repo));
     out
+}
+
+/// One of your open PRs on the board of Your open PRs: where it stands, in a few
+/// plain facts, and what to do next (the same rules as Today).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Card {
+    pub repo: String,
+    pub number: u64,
+    pub title: String,
+    pub url: String,
+    /// `fix` (something waits on you), `waiting` (on reviewers), `ready` (approved
+    /// and green) or `draft`.
+    pub group: String,
+    pub draft: bool,
+    pub size: u64,
+    /// Days since it opened, and since anything happened.
+    pub age_days: u64,
+    pub quiet_days: u64,
+    /// `passing`, `failing`, `running` or `none`.
+    pub ci: String,
+    pub failing: Vec<String>,
+    pub conflict: bool,
+    /// APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED or empty.
+    pub decision: String,
+    pub approved_by: Vec<String>,
+    pub changes_by: Vec<String>,
+    pub requested: Vec<String>,
+    /// Unresolved threads whose last word is someone else's.
+    pub open_threads: usize,
+    pub in_queue: bool,
+    /// What to do next, first the most urgent (Today's lines). Empty: nothing waits on you.
+    pub todo: Vec<String>,
+    /// The detail lines of the rules: failing checks, threads, the conflict's cause.
+    pub detail: Vec<String>,
+}
+
+/// The board of Your open PRs: every open PR of yours, with no rule needed to show.
+/// Sorted: what waits on you, then ready, then waiting on reviewers, then drafts;
+/// inside a group, the most urgent first, then the newest activity.
+pub fn board(data: &Data, ctx: &Ctx) -> Vec<Card> {
+    let mut paths: HashMap<String, Vec<String>> = HashMap::new();
+    for pr in data.open.iter().chain(&data.merged) {
+        paths.entry(pr.repo.to_lowercase()).or_default().extend(pr.files.iter().cloned());
+    }
+    let empty = vec![];
+    let mut seen: BTreeSet<(String, u64)> = BTreeSet::new();
+    let mut cards: Vec<(u32, Card)> = vec![];
+    for pr in data.open.iter().filter(|p| p.state == "OPEN" && ctx.mine(&p.author)) {
+        if !seen.insert((pr.repo.to_lowercase(), pr.number)) {
+            continue;
+        }
+        let rules = ctx.cfg.rules(&pr.repo);
+        let known = known_dirs(paths.get(&pr.repo.to_lowercase()).unwrap_or(&empty));
+        let mut detail = vec![];
+        let mut reasons = rules_mine(pr, ctx, &rules, &data.merged, &known, &mut detail);
+        reasons.sort_by_key(|r| std::cmp::Reverse(r.weight));
+        let failing: Vec<String> = pr.checks.iter().filter(|c| failed(c)).map(|c| c.name.clone()).collect();
+        let ci = if !failing.is_empty() {
+            "failing"
+        } else if pr.checks.iter().any(|c| c.conclusion == "PENDING" || c.conclusion.is_empty()) || pr.checks_state == "PENDING" {
+            "running"
+        } else if pr.checks.is_empty() && pr.checks_state.is_empty() {
+            "none"
+        } else {
+            "passing"
+        };
+        let latest = |state: &str| -> Vec<String> {
+            // Each reviewer's latest review decides.
+            let mut last: BTreeMap<String, (u64, String)> = BTreeMap::new();
+            for r in pr.reviews.iter().filter(|r| ctx.other(&r.author) && r.state != "COMMENTED") {
+                let e = last.entry(r.author.clone()).or_insert((0, String::new()));
+                if r.at >= e.0 {
+                    *e = (r.at, r.state.clone());
+                }
+            }
+            last.into_iter().filter(|(_, (_, s))| s == state).map(|(a, _)| a).collect()
+        };
+        let urgent = reasons.iter().any(|r| matches!(r.rule.as_str(), "changes_requested" | "open_threads" | "conflict" | "ci_failed" | "ci_flaky" | "label_wrong"));
+        let group = if pr.draft {
+            "draft"
+        } else if urgent {
+            "fix"
+        } else if reasons.iter().any(|r| r.rule == "ready") || pr.in_queue {
+            "ready"
+        } else {
+            "waiting"
+        };
+        let order = match group {
+            "fix" => 0,
+            "ready" => 1,
+            "waiting" => 2,
+            _ => 3,
+        };
+        let top = reasons.first().map(|r| r.weight).unwrap_or(0);
+        cards.push((
+            order * 1000 + (999 - top.min(999)),
+            Card {
+                repo: pr.repo.clone(),
+                number: pr.number,
+                title: pr.title.clone(),
+                url: pr.url.clone(),
+                group: group.into(),
+                draft: pr.draft,
+                size: pr.size,
+                age_days: ctx.days(pr.created),
+                quiet_days: ctx.days(last_event(pr, ctx).max(pr.updated)),
+                ci: ci.into(),
+                failing,
+                conflict: pr.mergeable == "CONFLICTING",
+                decision: pr.decision.clone(),
+                approved_by: latest("APPROVED"),
+                changes_by: latest("CHANGES_REQUESTED"),
+                requested: pr.requests.iter().map(|e| e.author.clone()).collect(),
+                open_threads: pr.threads.iter().filter(|t| !t.resolved && ctx.other(&t.last_author)).count(),
+                in_queue: pr.in_queue,
+                todo: reasons.iter().map(|r| r.line.clone()).collect(),
+                detail,
+            },
+        ));
+    }
+    cards.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.quiet_days.cmp(&b.1.quiet_days)));
+    cards.into_iter().map(|(_, c)| c).collect()
+}
+
+/// A row of Open to review. Older PRs rank higher; a tiny one with green CI is a
+/// quick win and says so.
+fn pool_item(pr: &Pr, ctx: &Ctx) -> Item {
+    let days = ctx.now.saturating_sub(pr.created) / 86400;
+    let mut tags = vec![];
+    let mut line = format!("Open {}, no review yet. {} by {}.", days_text(days), plural(pr.size as usize, "line", "lines"), pr.author);
+    if pr.size <= 30 && pr.checks_state == "SUCCESS" {
+        tags.push("tiny".to_owned());
+        line.push_str(" Quick review?");
+    }
+    let weight = 5 + days.min(60) as u32 / 3 + if tags.is_empty() { 0 } else { 10 };
+    let at = pr.created;
+    Item {
+        repo: pr.repo.clone(),
+        number: pr.number,
+        title: pr.title.clone(),
+        url: pr.url.clone(),
+        section: Section::Pool,
+        line: line.clone(),
+        tags,
+        reasons: vec![Reason { rule: "pool".into(), line, weight, at }],
+        detail: vec![],
+        size: pr.size,
+        release: false,
+        last_event: last_event(pr, ctx),
+        came_back: None,
+        done_at: None,
+        later_until: None,
+        why: String::new(),
+        labels: pr.labels.clone(),
+        claude: None,
+        severity: None,
+        issue: false,
+        wide: false,
+    }
 }
 
 fn changed(repo: String, number: u64, title: String, url: String, r: Reason) -> Item {
@@ -1180,6 +1371,7 @@ pub fn rule_words(rule: &str) -> &'static str {
         "requested" => "a review is asked of you",
         "re_review" => "news after your review",
         "area" => "in your area",
+        "pool" => "open in your repo, no review yet",
         "merged_mine" => "your PR merged",
         "closed_mine" => "your PR was closed",
         "upstream_breaks" => "a merge broke your PR",
@@ -1489,16 +1681,16 @@ mod tests {
         let data = Data { open: vec![elsewhere, broke], closed: vec![m, old], ..Data::default() };
         let all = items(&data, &[Break { repo: "o/r".into(), number: 53, at: NOW - 10, cause: Some(9) }], &ctx(&c));
         let v = view(&all, &c, "Dev", &HashMap::new(), Some(NOW - 2 * DAY), NOW);
-        let changed: Vec<&str> = v.sections[7].items.iter().map(|i| i.line.as_str()).collect();
+        let changed: Vec<&str> = v.sections[9].items.iter().map(|i| i.line.as_str()).collect();
         assert_eq!(changed, ["#9 merged. Your #53 now conflicts.", "Your #50 merged."]);
-        assert!(v.sections[1].items.is_empty(), "a/b is not in the job");
+        assert!(v.sections[2].items.is_empty(), "a/b is not in the job");
         assert_eq!(v.jobs.iter().map(|j| (j.name.as_str(), j.count)).collect::<Vec<_>>(), [("Everything", 2), ("Dev", 1)]);
         assert!(v.since.unwrap().contains("Your #50 merged"));
         // Done on a What changed row hides only that row.
         let mut seen = HashMap::new();
         seen.insert(("o/r".to_owned(), 53 + CHANGED_KEY), Seen { done_at: Some(NOW), ..Seen::default() });
         let v = view(&all, &c, "Dev", &seen, None, NOW);
-        assert_eq!(v.sections[7].items.len(), 1);
+        assert_eq!(v.sections[9].items.len(), 1);
         assert!(v.sections[0].items.iter().any(|i| i.number == 53));
         // An unknown job is Everything.
         assert_eq!(view(&all, &c, "nope", &HashMap::new(), None, NOW).job, EVERYTHING);
@@ -1515,13 +1707,93 @@ mod tests {
         let shown = |n: u64, at: u64| {
             let seen = HashMap::from([(("o/r".to_owned(), n), Seen { done_at: Some(at), ..Seen::default() })]);
             let v = view(&all, &c, EVERYTHING, &seen, None, NOW);
-            (v.sections[7].items.len(), v.done.len())
+            (v.sections.iter().find(|s| s.key == Section::Changed).unwrap().items.len(), v.done.len())
         };
         assert_eq!(shown(60, NOW - 94), (0, 1));
         assert_eq!(shown(60 + CHANGED_KEY, NOW - 94), (0, 1));
         // Done before the change: the change is news.
         assert_eq!(shown(60, NOW - 200), (1, 0));
         assert_eq!(shown(60 + CHANGED_KEY, NOW - 200), (1, 0));
+    }
+
+    /// A PR of yours whose first problem is CI goes to CI failing; one whose first
+    /// problem is a conflict stays in Your PRs, with its CI as an Also.
+    #[test]
+    fn ci_has_its_own_section() {
+        let c = cfg();
+        let fail = |n| {
+            let mut p = pr(n, "me");
+            p.checks = vec![Check { name: "lint".into(), conclusion: "FAILURE".into(), at: NOW }];
+            p.checks_state = "FAILURE".into();
+            p
+        };
+        let mut both = fail(71);
+        both.mergeable = "CONFLICTING".into();
+        let all = items(&Data { open: vec![fail(70), both], ..Data::default() }, &[], &ctx(&c));
+        let sec = |n: u64| all.iter().find(|i| i.number == n).unwrap().section;
+        assert_eq!(sec(70), Section::Ci);
+        assert_eq!(sec(71), Section::Mine);
+        assert!(Section::Ci.counts());
+        let v = view(&all, &c, EVERYTHING, &HashMap::new(), None, NOW);
+        assert_eq!(v.sections.iter().find(|s| s.key == Section::Ci).unwrap().title, "CI failing");
+    }
+
+    /// Open to review: every open PR of others in the pool, but not drafts, not
+    /// yours, and not one that already shows in Reviews. No cap.
+    #[test]
+    fn the_pool_has_every_open_pr_waiting_for_review() {
+        let c = cfg();
+        let mut pool: Vec<Pr> = (100..160).map(|n| pr(n, "bob")).collect();
+        let mut draft = pr(200, "bob");
+        draft.draft = true;
+        let mine = pr(201, "me");
+        let mut asked = pr(202, "ann");
+        asked.requests.push(Ev { author: "me".into(), at: NOW });
+        let mut tiny = pr(203, "cat");
+        tiny.size = 4;
+        tiny.created = NOW - 20 * DAY;
+        pool.extend([draft, mine, asked.clone(), tiny]);
+        let all = items(&Data { open: vec![asked], pool, ..Data::default() }, &[], &ctx(&c));
+        let in_pool: Vec<&Item> = all.iter().filter(|i| i.section == Section::Pool).collect();
+        assert_eq!(in_pool.len(), 61, "60 PRs and the tiny one; no draft, no own PR, no repeat");
+        assert!(all.iter().any(|i| i.number == 202 && i.section == Section::Reviews));
+        let t = in_pool.iter().find(|i| i.number == 203).unwrap();
+        assert!(t.tags.contains(&"tiny".to_owned()) && t.line.contains("Open 20 days") && t.line.contains("Quick review?"), "{}", t.line);
+        assert!(!Section::Pool.counts(), "the pool does not swell the count");
+        // The tiny old one ranks first in its section.
+        let v = view(&all, &c, EVERYTHING, &HashMap::new(), None, NOW);
+        assert_eq!(v.sections.iter().find(|s| s.key == Section::Pool).unwrap().items[0].number, 203);
+    }
+
+    /// The board shows every open PR of yours, even one with nothing to do, in the
+    /// order fix, ready, waiting, draft.
+    #[test]
+    fn the_board_has_all_your_open_prs_in_order() {
+        let c = cfg();
+        let quiet = pr(80, "me");
+        let mut red = pr(81, "me");
+        red.checks = vec![Check { name: "test".into(), conclusion: "FAILURE".into(), at: NOW }];
+        let mut ok = pr(82, "me");
+        ok.decision = "APPROVED".into();
+        ok.reviews.push(Review { author: "bob".into(), state: "APPROVED".into(), at: NOW - 10 });
+        let mut asked = pr(83, "me");
+        asked.reviews.push(Review { author: "ann".into(), state: "CHANGES_REQUESTED".into(), at: NOW - 5 });
+        asked.reviews.push(Review { author: "bob".into(), state: "CHANGES_REQUESTED".into(), at: NOW - 50 });
+        asked.reviews.push(Review { author: "bob".into(), state: "APPROVED".into(), at: NOW - 4 });
+        let mut draft = pr(84, "me");
+        draft.draft = true;
+        let other = pr(85, "bob");
+        let mut closed = pr(86, "me");
+        closed.state = "CLOSED".into();
+        let b = board(&Data { open: vec![quiet, red, ok, asked, draft, other, closed], ..Data::default() }, &ctx(&c));
+        let order: Vec<(u64, &str)> = b.iter().map(|c| (c.number, c.group.as_str())).collect();
+        assert_eq!(order, [(83, "fix"), (81, "fix"), (82, "ready"), (80, "waiting"), (84, "draft")]);
+        let red = b.iter().find(|c| c.number == 81).unwrap();
+        assert_eq!((red.ci.as_str(), red.failing.clone()), ("failing", vec!["test".to_owned()]));
+        assert!(red.todo[0].starts_with("Fix CI"));
+        let asked = b.iter().find(|c| c.number == 83).unwrap();
+        assert_eq!((asked.changes_by.clone(), asked.approved_by.clone()), (vec!["ann".to_owned()], vec!["bob".to_owned()]), "each reviewer's latest review counts");
+        assert!(b.iter().find(|c| c.number == 80).unwrap().todo.is_empty());
     }
 
     /// A review you ask of another person is not news.

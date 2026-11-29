@@ -191,6 +191,7 @@ commands! {
     sprint_close(id: String, places: Vec<(String, Place)>, next: Option<NewSprint>) -> Value => |h| h.sprint_close(&id, places, next).map(|v| json!(v));
     today(job: Option<String>) -> Value => |h| h.today(job.as_deref());
     today_refresh() -> () => |h| h.today_refresh_now();
+    today_board() -> Value => |h| h.today_board();
     today_done(repo: String, number: u64, changed: bool, on: bool) -> () => |h| h.today_done(&repo, number, changed, on);
     today_later(repo: String, number: u64, changed: bool, until: Option<u64>) -> () => |h| h.today_later(&repo, number, changed, until);
     today_looked(job: String) -> () => |h| h.today_looked(&job);
@@ -202,6 +203,7 @@ commands! {
     hub_restart() -> () => |h| h.ask_restart();
     review_edit(id: String, on: bool) -> () => |h| h.review_edit(&id, on);
     review_work(id: String, task: String) -> Value => |h| h.review_work(&id, &task);
+    pr_work(repo: String, number: u64, title: String, task: String) -> Value => |h| h.pr_work(&repo, number, &title, &task);
     today_forget(id: u64) -> () => |h| h.today_forget(id);
     relay_state() -> Value => |h| h.relay_state();
     relay_answer(id: String, approve: bool) -> Value => |h| h.relay_answer(&id, approve);

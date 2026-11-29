@@ -10,7 +10,11 @@
   out.id = "__results";
   out.hidden = true;
   document.body.appendChild(out);
-  const show = (end) => { out.textContent = JSON.stringify(end ? results : [...results, { name: `the checks did not finish (last: ${results.at(-1)?.name ?? "none"})`, ok: false }]); };
+  const show = (end) => {
+    out.textContent = JSON.stringify(end ? results : [...results, { name: `the checks did not finish (last: ${results.at(-1)?.name ?? "none"})`, ok: false }]);
+    // In a browser with no --dump-dom (Safari in a simulator), ?post sends the end.
+    if (end && location.search.includes("post")) fetch("/results", { method: "POST", body: out.textContent }).catch(() => {});
+  };
   const check = (name, ok, info) => { results.push({ name, ok: !!ok, info: ok ? undefined : info }); show(false); };
   show(false);
   const called = (cmd) => window.__calls.filter((c) => c[0] === cmd);

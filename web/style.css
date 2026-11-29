@@ -897,6 +897,40 @@ body.rail-wide .nav svg { width: 16px; height: 16px; }
 /* ---------- Today (SPEC 38) ---------- */
 .today { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; overflow: hidden; }
 .tdbar { gap: 14px; }
+/* Today's two views: the list (To do) and the board of your open PRs. */
+.tdmodes { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.tdmodes button { padding: 5px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--soft); font: 600 12px/1 var(--body); cursor: pointer; white-space: nowrap; }
+.tdmodes button[aria-selected="true"] { background: var(--panel-2); color: var(--fg); }
+.tdmodes .nc { margin-left: 4px; color: var(--accent); font: 600 11px/1 var(--mono); }
+.bdbody { min-height: 0; overflow-y: auto; padding: 16px 20px 40px; outline: none; }
+.bdsum { margin: 0 0 14px; color: var(--muted); }
+.bdgroup { margin-bottom: 26px; }
+.bdgroup h2 { margin: 0; color: var(--muted); font: 700 11px/1 var(--body); letter-spacing: .06em; text-transform: uppercase; }
+.bdgroup h2 span { margin-left: 4px; color: var(--soft); }
+.bdhint { margin: 4px 0 10px; color: var(--muted); font-size: 12px; }
+.bdgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 12px; }
+.bdcard { display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid var(--line); border-left: 3px solid var(--line); border-radius: 8px; background: var(--panel); min-width: 0; }
+.bdcard.g-fix { border-left-color: var(--error); }
+.bdcard.g-ready { border-left-color: var(--done); }
+.bdcard.g-waiting { border-left-color: var(--working); }
+.bdhead { display: flex; align-items: baseline; gap: 10px; }
+.bdmeta { margin-left: auto; color: var(--muted); font: 11px/1.2 var(--mono); white-space: nowrap; }
+.bdtitle { margin: 0; color: var(--fg); font: 600 14px/1.35 var(--body); overflow-wrap: anywhere; }
+.bdchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.bdchip { padding: 3px 7px; border: 1px solid var(--line); border-radius: 999px; color: var(--soft); font: 600 11px/1.2 var(--body); }
+.bdchip.ok { border-color: color-mix(in srgb, var(--done) 50%, transparent); color: var(--done-fg); }
+.bdchip.bad { border-color: color-mix(in srgb, var(--error) 50%, transparent); color: var(--error); }
+.bdchip.warn, .bdchip.run { border-color: color-mix(in srgb, var(--needs) 50%, transparent); color: var(--needs-fg); }
+.bdtodo { margin: 0; padding-left: 18px; color: var(--fg); }
+.bdtodo li { margin: 2px 0; }
+.bdnone { margin: 0; color: var(--muted); }
+.bdtake { padding: 10px 12px; border-radius: 6px; background: var(--ground-2); border: 1px solid var(--line); }
+.bdtake p { margin: 6px 0; color: var(--soft); line-height: 1.45; }
+.bdtakeh { display: flex; gap: 8px; color: var(--limit-fg); font: 600 12px/1.2 var(--body); }
+.bdtakeh span { margin-left: auto; color: var(--muted); font-weight: 400; }
+.bdtake.none, .bdtake.wait { display: flex; align-items: center; gap: 10px; color: var(--muted); }
+.bdtake.none .btn { margin-left: auto; }
+.bdacts { display: flex; gap: 8px; margin-top: auto; padding-top: 4px; }
 .tdjobs { display: flex; gap: 4px; min-width: 0; overflow-x: auto; }
 .tdjob { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--soft); font: 600 12px/1 var(--body); cursor: pointer; white-space: nowrap; }
 .tdjob:hover { background: var(--panel); color: var(--fg); }

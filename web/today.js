@@ -8,7 +8,9 @@
 
   // `sel`: the key of the selected row. `later`: the row whose Later menu is open.
   // `undo`: the last Done or Later, to take back. `g`: Leader-free `g` waits for a number.
-  const D = { job: load("job") || "Everything", v: null, sel: null, later: null, undo: null, g: false, busy: false, fresh: 0, menu: null, form: null };
+  const D = { job: load("job") || "Everything", v: null, sel: null, later: null, undo: null, g: false, busy: false, fresh: 0, menu: null, form: null,
+    // `mode`: the list ("list") or the board of your open PRs ("board"). `b`: the board.
+    mode: load("mode") === "board" ? "board" : "list", b: null, bbusy: {} };
   const view = () => $("#view-today");
   const keyOf = (i) => `${i.repo.toLowerCase()}#${i.number}#${i.section === "changed" ? "c" : ""}`;
   const rows = () => (D.v ? D.v.sections.flatMap((s) => s.items) : []);
@@ -48,6 +50,9 @@
       toast(e);
     }
     if (D.v && !byKey(D.sel)) D.sel = rows()[0] ? keyOf(rows()[0]) : null;
+    if (D.mode === "board") {
+      try { D.b = await call("today_board"); } catch (e) { toast(e); }
+    }
     if (S.tab === "today") draw();
     window.SB.drawTabs();
   }
@@ -100,6 +105,90 @@
       </div>`;
   }
 
+  // ---------- the board of your open PRs ----------
+
+  const GROUPS = [["fix", "Needs you", "Something waits on you: fix it, answer, or rebase."], ["ready", "Ready to merge", "Approved, and CI passes."],
+    ["waiting", "Waiting on reviewers", "Nothing to do but wait, or ask someone."], ["draft", "Drafts", "Not ready for review yet."]];
+  const prName = (c) => `${c.repo.split("/").pop()}#${c.number}`;
+  const days = (n) => (n === 0 ? "today" : n === 1 ? "1 day" : `${n} days`);
+  function ciChip(c) {
+    if (c.ci === "failing") return `<span class="bdchip bad" title="${esc(c.failing.join(", "))}">CI fails${c.failing.length > 1 ? ` (${c.failing.length})` : ""}</span>`;
+    if (c.ci === "running") return `<span class="bdchip run">CI running</span>`;
+    if (c.ci === "passing") return `<span class="bdchip ok">CI passes</span>`;
+    return "";
+  }
+  function reviewChip(c) {
+    if (c.changes_by.length) return `<span class="bdchip bad">Changes asked by ${esc(c.changes_by.join(", "))}</span>`;
+    if (c.approved_by.length) return `<span class="bdchip ok">Approved by ${esc(c.approved_by.join(", "))}</span>`;
+    if (c.requested.length) return `<span class="bdchip">Waiting on ${esc(c.requested.join(", "))}</span>`;
+    return c.draft ? "" : `<span class="bdchip">No reviewer yet</span>`;
+  }
+  // Claude's summary of the PR: the take of its Switchboard review (SPEC 11).
+  function takeHTML(c, n) {
+    const r = c.review;
+    if (D.bbusy[`sum${n}`]) return `<div class="bdtake wait">Starting a review…</div>`;
+    if (!r) return `<div class="bdtake none"><span>No summary yet.</span><button class="btn" type="button" data-bact="summary" data-n="${n}">Summarize with Claude</button></div>`;
+    if (["fetching", "writing", "updating"].includes(r.status)) return `<div class="bdtake wait">Claude is reading the PR… <button class="linkish" type="button" data-bact="review" data-n="${n}">Open review</button></div>`;
+    if (r.status === "error") return `<div class="bdtake none"><span>The review stopped with an error.</span><button class="linkish" type="button" data-bact="review" data-n="${n}">Open review</button></div>`;
+    const verdict = { good: "no problems found", change: "needs a change", question: "has a question" }[r.verdict] || r.verdict || "";
+    return `<div class="bdtake"><div class="bdtakeh">Claude${verdict ? ` · ${esc(verdict)}` : ""}<span>${r.notes ? `${r.notes} ${r.notes === 1 ? "note" : "notes"} · ` : ""}${r.steps} steps · round ${r.round}</span></div>
+      <p>${esc(r.summary || "The review has no summary yet.")}</p>
+      <button class="linkish" type="button" data-bact="review" data-n="${n}">Open review</button></div>`;
+  }
+  function cardHTML(c, n) {
+    const chips = [ciChip(c), c.conflict ? `<span class="bdchip bad">Conflicts</span>` : "", reviewChip(c),
+      c.open_threads ? `<span class="bdchip warn">${c.open_threads} open ${c.open_threads === 1 ? "thread" : "threads"}</span>` : "", c.in_queue ? `<span class="bdchip ok">In the merge queue</span>` : ""].join("");
+    const todo = c.todo.length ? `<ul class="bdtodo">${c.todo.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : `<p class="bdnone">Nothing waits on you.</p>`;
+    const fix = c.todo.length && c.group !== "ready" ? `<button class="btn primary" type="button" data-bact="fix" data-n="${n}"${D.bbusy[`fix${n}`] ? " disabled" : ""}>${D.bbusy[`fix${n}`] ? "Starting…" : "Fix with an agent"}</button>` : "";
+    return `<article class="bdcard g-${esc(c.group)}">
+      <div class="bdhead"><span class="tdname">${esc(prName(c))}</span><span class="bdmeta">${c.size} ${c.size === 1 ? "line" : "lines"} · open ${esc(days(c.age_days))} · quiet ${esc(days(c.quiet_days))}</span></div>
+      <h3 class="bdtitle">${esc(c.title)}</h3>
+      <div class="bdchips">${chips}</div>
+      ${todo}
+      ${takeHTML(c, n)}
+      <div class="bdacts">${fix}<button class="btn" type="button" data-bact="open" data-n="${n}">Open on GitHub</button></div>
+    </article>`;
+  }
+  function boardHTML() {
+    const b = D.b;
+    if (!b) return `<div class="tdwait">Loading your open PRs…</div>`;
+    if (!b.cards.length) return `<div class="tdall">${b.loaded ? "You have no open PRs." : "Loading your open PRs…"}</div>`;
+    const counts = GROUPS.map(([g, t]) => [g, t, b.cards.filter((c) => c.group === g).length]).filter(([, , k]) => k)
+      .map(([g, t, k]) => `${k} ${g === "draft" ? (k === 1 ? "draft" : "drafts") : t.toLowerCase()}`).join(" · ");
+    return `<p class="bdsum">${b.cards.length} open ${b.cards.length === 1 ? "PR" : "PRs"}: ${esc(counts)}.</p>` + GROUPS.map(([g, title, hint]) => {
+      const list = b.cards.map((c, n) => [c, n]).filter(([c]) => c.group === g);
+      return list.length ? `<section class="bdgroup"><h2>${esc(title)} <span>${list.length}</span></h2><p class="bdhint">${esc(hint)}</p><div class="bdgrid">${list.map(([c, n]) => cardHTML(c, n)).join("")}</div></section>` : "";
+    }).join("");
+  }
+  async function boardAct(act, c, n) {
+    if (!c) return;
+    if (act === "open") return invoke("open_url", { url: c.url }).catch(toast);
+    if (act === "review" && c.review) { await window.SB.refreshReviews?.(); return setTab(c.review.id); }
+    if (act === "summary") {
+      D.bbusy[`sum${n}`] = true; draw();
+      try {
+        const id = await call("review_open", { url: c.url, roundOf: null });
+        await window.SB.refreshReviews?.();
+        toast(`Claude is reading ${prName(c)}. Its summary shows here when it is done.`);
+        void id;
+      } catch (e) { toast(e); }
+      delete D.bbusy[`sum${n}`];
+      return refresh();
+    }
+    if (act === "fix") {
+      const task = [`Fix PR #${c.number} (${c.title}).`, ...c.todo, ...c.detail].join("\n");
+      D.bbusy[`fix${n}`] = true; draw();
+      try {
+        const w = await call("pr_work", { repo: c.repo, number: c.number, title: c.title, task });
+        await window.SB.refreshPanes();
+        window.SB.expand(w.pane);
+        toast(w.note || `${w.reused ? "The agent works in the worktree that has" : "New worktree on"} ${w.branch}${w.push ? `, pushes to ${w.push}` : ", cannot push"}. Send the task in its prompt.`);
+      } catch (e) { toast(e); }
+      delete D.bbusy[`fix${n}`];
+      draw();
+    }
+  }
+
   function draw() {
     const el = view();
     if (!el) return;
@@ -136,7 +225,14 @@
     // Keep what you typed and the focus across a redraw.
     const was = el.querySelector("#tdtellin");
     const typed = was ? { value: was.value, focus: document.activeElement === was, at: was.selectionStart } : null;
-    el.innerHTML = `<header class="head tdbar"><h1 class="htitle">Today</h1><div class="tdjobs" role="tablist" aria-label="Jobs">${tabs}</div><span class="sp"></span>
+    const modes = `<div class="tdmodes" role="tablist" aria-label="View"><button type="button" role="tab" data-mode="list" aria-selected="${D.mode === "list"}">To do</button><button type="button" role="tab" data-mode="board" aria-selected="${D.mode === "board"}">My open PRs${D.b ? ` <span class="nc">${D.b.cards.length}</span>` : ""}</button></div>`;
+    if (D.mode === "board") {
+      el.innerHTML = `<header class="head tdbar"><h1 class="htitle">Today</h1>${modes}<span class="sp"></span>
+        <span class="tdmeta">${meta}</span><button class="btn" type="button" id="tdrefresh" title="Refresh from GitHub"${v.refreshing ? " disabled" : ""}>Refresh</button></header>
+        <div class="bdbody" tabindex="-1">${v.error ? `<div class="tderr" role="alert">${esc(v.error)}</div>` : ""}${boardHTML()}</div>`;
+      return;
+    }
+    el.innerHTML = `<header class="head tdbar"><h1 class="htitle">Today</h1>${modes}<div class="tdjobs" role="tablist" aria-label="Jobs">${tabs}</div><span class="sp"></span>
         <span class="tdmeta">${meta}</span><button class="btn" type="button" id="tdrefresh" title="Refresh from GitHub"${v.refreshing ? " disabled" : ""}>Refresh</button></header>
       <div class="tdbody">
         <div class="tdmain" tabindex="-1">
@@ -430,6 +526,10 @@
     if (ja) return jobAct(ja.dataset.jact, D.menu);
     if (D.menu) { D.menu = null; draw(); }
     if (e.target.closest("#tdrefresh")) { call("today_refresh").catch(() => {}); D.v.refreshing = true; draw(); return; }
+    const md = e.target.closest("[data-mode]");
+    if (md) { D.mode = md.dataset.mode; save("mode", D.mode); draw(); return refresh(); }
+    const ba = e.target.closest("[data-bact]");
+    if (ba) { const n = Number(ba.dataset.n); return boardAct(ba.dataset.bact, D.b?.cards[n], n); }
     const j = e.target.closest("[data-job]");
     if (j) return pickJob(j.dataset.job);
     const fg = e.target.closest("[data-forget]");
@@ -462,7 +562,7 @@
   }, true);
 
   window.addEventListener("keydown", (e) => {
-    if (S.tab !== "today" || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (S.tab !== "today" || e.metaKey || e.ctrlKey || e.altKey || D.mode === "board") return;
     if (e.target.matches?.("input, textarea, select") || e.target.closest?.(".xterm, .modal, #launcher")) return;
     if (window.SB.isLeader?.(e)) return;
     const it = byKey(D.sel);
@@ -486,7 +586,7 @@
     draw: () => { draw(); refresh(); view()?.querySelector(".tdmain")?.focus(); },
     leave: () => { if (D.v) invoke("today_looked", { job: D.v.job }).catch(() => {}); },
     // Your PRs and Reviews of the job, for the rail.
-    count: () => (D.v ? D.v.sections.filter((s) => ["mine", "reviews", "assigned", "triage"].includes(s.key)).reduce((a, s) => a + s.items.length, 0) : 0),
+    count: () => (D.v ? D.v.sections.filter((s) => ["mine", "ci", "reviews", "assigned", "triage"].includes(s.key)).reduce((a, s) => a + s.items.length, 0) : 0),
     openForm,
     refresh,
   };
