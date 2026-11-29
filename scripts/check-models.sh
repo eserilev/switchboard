@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Check the Quint models: the permission flow (SPEC 25), review close (SPEC 26),
-# the load cycle of a local review (SPEC 26.1) several windows (SPEC 29, 41.8) and pairing (SPEC 41.4).
+# the load cycle of a local review (SPEC 26.1) several windows (SPEC 29, 41.8), pairing (SPEC 41.4) and the phone app's
+# pairing screen and link (SPEC 42).
 # SAMPLES sets the number of random runs for each step profile (default 100000).
 # STEPS sets the length of each run (default 50).
 set -euo pipefail
@@ -143,4 +144,27 @@ pairing_must_fail stepManyUses OneUse
 pairing_must_fail stepNoMode OnlyInMode
 pairing_must_fail stepPairAgain NeverAgain
 pairing_must_fail stepNoCheck NothingLate
+
+# The phone app's pairing screen and link (SPEC 41.4, 41.5, 42, web/phone.js). The
+# witnesses must fail: the runs pair, pair again after a failure with no restart,
+# and link. The old steps must fail: a tap while busy, a failure that leaves step 2
+# up, and an Unpair with no reload.
+quint typecheck phone.qnt
+echo "== phone step: $samples runs of $steps steps"
+quint run phone.qnt --step=step --invariants Always \
+    --max-samples="$samples" --max-steps="$steps" --verbosity=1
+phone_must_fail() {
+    if quint run phone.qnt --step="$1" --invariant="$2" --max-samples="$samples" \
+        --max-steps="$steps" --verbosity=0 > /dev/null 2>&1; then
+        echo "error: phone $1 $2 passed: the model lost that path" >&2
+        exit 1
+    fi
+    echo "== phone $1 $2 fails, as it must"
+}
+for w in NoPair NoRetryPair NoLink; do
+    phone_must_fail step "$w"
+done
+for old in stepNoGuard stepStuckAfterFail stepUnpairNoReload; do
+    phone_must_fail "$old" Always
+done
 echo "models ok"
