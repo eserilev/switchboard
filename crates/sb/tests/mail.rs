@@ -192,11 +192,19 @@ fn agents_on_two_machines_send_messages_that_land() {
     // only when the agent waits for you.
     sb(&ha, &a1, &ra, &["state", "working"], "{}");
     wait_for("a1 works", 5, || hub_a.views().iter().any(|v| v.id == a1 && v.lamp.as_str() == "working"));
-    assert!(hub_a.pane_say(&a1, "fix the test").unwrap_err().contains("working"));
+    // While it works, a message waits (as in Claude Code), and a bare Enter is refused.
+    let typed = || std::fs::read_to_string(ra.join(format!(".typed-{a1}"))).unwrap_or_default();
+    let before = typed().len();
+    assert_eq!(hub_a.pane_say(&a1, "also run clippy").unwrap()["queued"], true);
+    assert!(hub_a.pane_say(&a1, "").is_err());
+    assert_eq!(hub_a.said_waiting(&a1), ["also run clippy"]);
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(typed().len(), before, "nothing is typed while it works");
     sb(&ha, &a1, &ra, &["state", "turn"], "{}");
     wait_for("a1 waits", 5, || hub_a.views().iter().any(|v| v.id == a1 && v.lamp.as_str() == "turn"));
-    hub_a.pane_say(&a1, "fix the test\u{1b}[201~").unwrap();
-    let typed = || std::fs::read_to_string(ra.join(format!(".typed-{a1}"))).unwrap_or_default();
+    wait_for("the waiting message is typed in when the turn ends", 10, || typed()[before..].contains("\u{1b}[200~also run clippy\u{1b}[201~\r"));
+    assert!(hub_a.said_waiting(&a1).is_empty());
+    assert_eq!(hub_a.pane_say(&a1, "fix the test\u{1b}[201~").unwrap()["queued"], false);
     wait_for("the message is typed in", 5, || typed().contains("\u{1b}[200~fix the test[201~\u{1b}[201~\r"));
     // No text: only Enter, for a task that waits in the prompt.
     let before = typed().len();

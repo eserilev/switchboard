@@ -9,7 +9,7 @@
   "use strict";
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   // A small markdown: paragraphs, **bold**, `code`. Everything else stays text.
-  const mdi = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+  const mdi = (s) => esc(s).replace(/`([^`]+)`/g, (_, c) => `<code>${c.replace(/([/:])/g, "$1<wbr>")}</code>`).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
   const md = (s) => String(s ?? "").split(/\n\s*\n/).map((p) => `<p>${mdi(p.trim()).replace(/\n/g, "<br>")}</p>`).join("");
   const SEVS = ["must", "should", "nit", "question"];
   const noteKey = (sid, n) => `${sid}|${n.severity}|${n.file || ""}:${n.line || ""}|${n.text}`;
@@ -403,9 +403,14 @@
     // inline code and bold. Everything is escaped first; only these tags come back.
     function mdx(src) {
       const out = [];
-      const parts = String(src ?? "").split(/^```[^\n]*\n?/m);
+      const parts = String(src ?? "").split(/^[ \t]*```[^\n]*\n?/m);
       parts.forEach((part, k) => {
-        if (k % 2) { out.push(`<pre class="m-block"><code>${esc(part.replace(/\n$/, ""))}</code></pre>`); return; }
+        if (k % 2) {
+          const lines = part.replace(/\n[ \t]*$/, "").split("\n");
+          const cut = Math.min(...lines.filter((l) => l.trim()).map((l) => /^[ \t]*/.exec(l)[0].length), 1e9);
+          out.push(`<pre class="m-block"><code>${esc(lines.map((l) => l.slice(cut === 1e9 ? 0 : cut)).join("\n"))}</code></pre>`);
+          return;
+        }
         let list = null;
         const flush = () => { if (list) { out.push(`<${list.tag}>${list.items.map((x) => `<li>${mdi(x)}</li>`).join("")}</${list.tag}>`); list = null; } };
         let para = [];
@@ -430,12 +435,13 @@
     }
     // The conversation: your messages in bubbles, Claude's as text, each tool as one
     // small row that opens on a tap. A permit or a question sits at the end, in the stream.
+    const waitingBubbles = (c) => (c.waiting || []).map((x) => `<div class="m-msg you queued"><div class="m-bub">${esc(x).replace(/\n/g, "<br>")}</div><div class="t2 m-q">Waits until it is done</div></div>`).join("");
     function stream(p) {
       const c = S.chat.get(p.id);
       if (!c) return `<div class="m-empty">Loading the conversation…</div>`;
       if (!c.session) {
         const lines = screenLines(p.tail);
-        return `<div class="t2" style="padding:4px 2px 8px">No conversation file yet. Its last lines:</div><pre class="m-screen">${lines.length ? esc(lines.join("\n")) : "Nothing yet."}</pre>`;
+        return `<div class="t2" style="padding:4px 2px 8px">No conversation file yet. Its last lines:</div><pre class="m-screen">${lines.length ? esc(lines.join("\n")) : "Nothing yet."}</pre>` + waitingBubbles(c);
       }
       const rows = c.items.map((x) => {
         if (x.kind === "you") return `<div class="m-msg you"><div class="m-bub">${mdi(x.text).replace(/\n/g, "<br>")}</div></div>`;
@@ -443,13 +449,14 @@
         const st = x.output === null || x.output === undefined ? "run" : x.error ? "err" : "ok";
         return `<details class="m-tool ${st}"><summary><span class="m-ti" aria-hidden="true">${st === "err" ? "✕" : st === "run" ? "•" : "✓"}</span><span class="m-tl">${esc(x.label)}</span></summary>${x.input ? `<pre class="m-block"><code>${esc(x.input)}</code></pre>` : ""}${x.output ? `<pre class="m-block out"><code>${esc(x.output)}</code></pre>` : ""}</details>`;
       }).join("");
+      const queued = waitingBubbles(c);
       const more = c.more ? `<div class="t2 m-older">${c.more} older message${c.more > 1 ? "s" : ""} on the computer</div>` : "";
       const waiting = ["idle", "turn"].includes(p.lamp) && !p.permit ? promptText(p.tail) : "";
       const busy = workingFor(p.tail);
       const tail = p.permit ? permitCard(p, "")
         : p.lamp === "working" ? `<div class="m-working" aria-live="polite"><span></span><span></span><span></span> Working${busy ? ` · ${esc(busy)}` : ""}</div>`
         : waiting ? `<div class="m-wait"><div class="t2">A task waits in its prompt</div><div class="m-bub">${esc(waiting).replace(/\n/g, "<br>")}</div><button type="button" class="m-btn sm gold" data-sayenter>Send it</button></div>` : "";
-      return more + (rows || `<div class="m-empty">No messages yet.</div>`) + tail;
+      return more + (rows || `<div class="m-empty">No messages yet.</div>`) + queued + tail;
     }
     // The text in the agent's prompt line (❯), with the lines that follow it up to the
     // rule under the box. The grey "Try …" hint is dim (SGR 2): that is no text.
@@ -472,14 +479,15 @@
     }
     function agentScreen(p) {
       const waits = ["idle", "turn", "error", "limit"].includes(p.lamp) && !p.permit;
+      const open = p.lamp !== "ended";
       if (!S.chat.has(p.id)) loadChat(p.id);
       const state = p.permit ? "waits for you" : { turn: "your turn", idle: "waits for you", working: "working", ended: "ended", needs: "needs you", error: "error", limit: "at its limit" }[p.lamp] || p.lamp;
       const draft = S.drafts[p.id] || "";
       return `<div class="top m-chathead"><button type="button" class="back" data-go="agents" aria-label="Back">${svg("back")}</button><div class="m-who"><span class="t1">${esc(p.title || p.repo)}</span><span class="t2"><span class="dot st-${esc(p.lamp)}"></span>${esc(state)} · ${esc(p.branch || p.repo)}</span></div></div>
         <div class="body m-stream" data-stream>${stream(p)}</div>
         <div class="m-composer">
-          <div class="m-field"><textarea data-say rows="1" ${waits ? "" : "disabled"} aria-label="Your message to the agent" placeholder="${waits ? `Message ${esc(p.title || p.repo)}` : "You can write when it waits for you"}">${esc(draft)}</textarea>
-          <button type="button" class="m-send" data-saysend aria-label="Send" ${waits && draft.trim() ? "" : "disabled"}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div></div>`;
+          <div class="m-field"><textarea data-say rows="1" ${open ? "" : "disabled"} aria-label="Your message to the agent" placeholder="${!open ? "The agent ended" : waits ? `Message ${esc(p.title || p.repo)}` : "It goes in when the agent is done"}">${esc(draft)}</textarea>
+          <button type="button" class="m-send" data-saysend aria-label="Send" ${open && draft.trim() ? "" : "disabled"}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div></div>`;
     }
     // The conversation comes from the agent's session file, every 3 s while it shows.
     async function loadChat(id) {
@@ -503,12 +511,13 @@
       const open = new Set([...el.querySelectorAll("details[open] .m-tl")].map((x) => x.textContent));
       el.innerHTML = stream(p);
       el.querySelectorAll("details .m-tl").forEach((x) => { if (open.has(x.textContent)) x.closest("details").open = true; });
-      if (bottom) el.scrollTop = el.scrollHeight;
+      if (S.chatTop) { el.scrollTop = 0; S.chatTop = false; }
+      else if (bottom) el.scrollTop = el.scrollHeight;
     }
     setInterval(() => { if (S.view?.kind === "agent" && !document.hidden) loadChat(S.view.id); }, 3000);
     async function say(p, text) {
       try {
-        await call("pane_say", { id: p.id, text });
+        const r = await call("pane_say", { id: p.id, text });
         haptic();
         S.drafts[p.id] = "";
         const ta = root.querySelector("[data-say]");
@@ -517,7 +526,8 @@
         if (b) b.disabled = true;
         // Your message shows at once; the file catches up.
         const c = S.chat.get(p.id);
-        if (text && c?.session) { c.items.push({ kind: "you", text, at: Math.floor(Date.now() / 1000) }); paintStream(true); }
+        if (text && r?.queued && c) { (c.waiting ||= []).push(text); paintStream(true); }
+        else if (text && c?.session) { c.items.push({ kind: "you", text, at: Math.floor(Date.now() / 1000) }); paintStream(true); }
         setTimeout(() => { loadPanes(); loadChat(p.id); }, 900);
       } catch (e) { fail(e); }
     }
@@ -712,6 +722,12 @@
     function route() {
       const [what, id, n, part] = decodeURIComponent(location.hash.slice(1)).split("/");
       if (["agents", "reviews", "prs", "you"].includes(what)) { S.tab = what; S.view = null; if (what === "prs" && !S.prs) loadPrs(); }
+      else if (what === "agent" && id) {
+        S.tab = "agents";
+        S.view = { kind: "agent", id };
+        S.chat.delete(id);
+        S.chatTop = n === "top";
+      }
       else if (what === "review" && id) { S.tab = "reviews"; S.view = n ? { kind: "step", id, i: Math.max(0, +n - 1) } : { kind: "ov", id }; }
       else return;
       S.sel = null;

@@ -46,6 +46,7 @@
     { kind: "tool", id: "t2", name: "Bash", label: "Run the tests", input: "cargo test", output: "1 failed", error: true, at: 4 },
     { kind: "tool", id: "t3", name: "Edit", label: "Edited store/lib.rs", input: "/x/store/lib.rs", output: null, error: false, at: 5 },
     { kind: "claude", text: "<img src=x onerror=window.__x=2> Done.", at: 6 },
+    { kind: "claude", text: "The fix:\n\n1. Round it:\n   ```python\n   (basis_points * SLOT_DURATION_MS + BASIS_POINTS // 2) // BASIS_POINTS\n   ```\n2. See `consensus/types/src/core/chain_spec.rs:1058` for the constant.", at: 7 },
   ];
   const answers = {
     open_prs: () => prs, reviews: () => [R, { ...R, id: "r2", kind: "local" }], panes: () => panes,
@@ -53,6 +54,7 @@
     review_ask: () => "t1", review_post_preview: () => ({ login: "me", token: "tok", newer: null, plan: {} }), review_post: () => "https://github.com/x",
     review_open: () => "r1",
     review_work: () => ({ pane: "p9", branch: "redb-fixes", push: "me", reused: false, note: null }),
+    pane_say: (a) => ({ queued: !["idle", "turn"].includes(panes.find((x) => x.id === a.id)?.lamp) }),
     pane_chat: (a) => (a.id === "p9" && chatFile ? { session: true, more: 3, items: chat } : { session: false, items: [], more: 0 }),
   };
   const api = {
@@ -174,7 +176,9 @@
   check("Start agent starts the work with that task and shows the agent", w?.id === "r1" && w.task.includes(note.text) && $(".m-who")?.textContent.includes("#10566 fix") && $(".undo").textContent.includes("redb-fixes"));
   await wait(60);
   // The agent's screen is a chat, like the Claude app (42.5).
-  check("the agent's screen is a chat from its session file", called("pane_chat").at(-1)?.[1].id === "p9" && $$(".m-msg").length === 3 && !$(".m-screen"));
+  check("the agent's screen is a chat from its session file", called("pane_chat").at(-1)?.[1].id === "p9" && $$(".m-msg").length === 4 && !$(".m-screen"));
+  check("a code block indented under a list item is a code block", (() => { const m = $$(".m-msg.claude")[2]; const b = m?.querySelector(".m-block"); return b && b.textContent === "(basis_points * SLOT_DURATION_MS + BASIS_POINTS // 2) // BASIS_POINTS" && !m.textContent.includes("```"); })(), $$(".m-msg.claude")[2]?.innerHTML);
+  check("long inline code breaks only after / or :", (() => { const c = $$(".m-msg.claude")[2]?.querySelector("li code"); return c && c.innerHTML.includes("chain_spec.rs:<wbr>1058") && c.innerHTML.includes("core/<wbr>") && getComputedStyle(c).overflowWrap === "break-word"; })());
   check("your message is a bubble on the right", (() => { const y = $(".m-msg.you"); return y && y.querySelector(".m-bub") && y.getBoundingClientRect().right > window.innerWidth - 30 && y.getBoundingClientRect().left > 40; })());
   check("Claude's text is markdown: a list, bold, and a code block that scrolls sideways", (() => { const c = $$(".m-msg.claude")[0]; const b = c.querySelector(".m-block"); return c.querySelectorAll("li").length === 2 && c.querySelector("li b") && b && getComputedStyle(b).overflowX === "auto" && b.scrollWidth > b.clientWidth; })());
   check("the page never scrolls sideways", document.documentElement.scrollWidth <= window.innerWidth && $(".m-stream").scrollWidth <= $(".m-stream").clientWidth + 1);
@@ -183,6 +187,10 @@
   $$(".m-tool summary")[1].click();
   await wait(20);
   check("a tap opens a tool row: its command and its output", $$(".m-tool")[1].open && $$(".m-tool")[1].textContent.includes("cargo test") && $$(".m-tool")[1].textContent.includes("1 failed"));
+  location.hash = "#agent/p9/top";
+  await wait(80);
+  check("#agent/<id>/top opens the chat at its start", $(".m-who")?.textContent.includes("#10566 fix") && $(".m-stream").scrollTop === 0);
+  history.replaceState(null, "", location.pathname);
   check("older messages are counted", $(".m-older")?.textContent.includes("3 older messages"));
   check("text from the agent is never markup", !$(".m-stream img") && window.__x === undefined && $$(".m-msg.claude")[1].textContent.includes("<img"));
   check("no terminal frame on the chat", !/[─━]{3}/.test($(".m-stream").textContent) && !$(".m-stream").textContent.includes("❯") && !$(".m-stream").textContent.includes("auto mode"));
@@ -227,7 +235,7 @@
   p9.permit = { id: "p9-1", summary: "Bash: rm -rf target" };
   emit("panes", panes);
   await wait(20);
-  check("a permit is a card at the end of the stream, with its buttons", $(".m-stream .permit:last-child pre")?.textContent === "Bash: rm -rf target" && !!$('.m-stream [data-permit="p9-1"][data-allow="1"]') && $("[data-say]").disabled);
+  check("a permit is a card at the end of the stream, with its buttons", $(".m-stream .permit:last-child pre")?.textContent === "Bash: rm -rf target" && !!$('.m-stream [data-permit="p9-1"][data-allow="1"]') && !$("[data-say]").disabled);
   p9.lamp = "turn";
   p9.permit = null;
   emit("panes", panes);
@@ -301,7 +309,11 @@
   await tap('[data-permit][data-allow="1"]');
   check("Allow answers the permit", called("permit_answer").at(-1)?.[1].permit === "p61-1" && called("permit_answer").at(-1)[1].allow === true);
   await tap('[data-agent="p7"]');
-  check("a working agent's screen takes no message yet", $("[data-saysend]").disabled && $("[data-say]").disabled && $("[data-say]").placeholder.includes("when it waits"));
+  check("you can write while it works: the message waits", !$("[data-say]").disabled && $("[data-say]").placeholder.includes("when the agent is done"));
+  $("[data-say]").value = "And then run clippy.";
+  $("[data-say]").dispatchEvent(new Event("input", { bubbles: true }));
+  await tap("[data-saysend]");
+  check("a message to a working agent shows as waiting until it is done", called("pane_say").at(-1)?.[1].text === "And then run clippy." && $(".m-msg.queued")?.textContent.includes("And then run clippy.") && $(".m-msg.queued .m-q")?.textContent === "Waits until it is done");
   await tap('[data-go="agents"]');
   // You (42.6).
   await tap('[data-tab="you"]');

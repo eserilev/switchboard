@@ -118,7 +118,7 @@ commands! {
     pane_reorder(ids: Vec<String>) -> () => |h| h.reorder(&ids);
     pane_resume(id: String) -> () => |h| h.resume(&id);
     permit_answer(permit: String, allow: bool) -> () => |h| h.permit_answer(&permit, allow);
-    pane_say(id: String, text: String) -> () => |h| h.pane_say(&id, &text);
+    pane_say(id: String, text: String) -> Value => |h| h.pane_say(&id, &text);
     open_prs() -> Value => |h| h.open_prs();
     pane_chat(id: String) -> Value => |h| h.pane_chat(&id);
     trust_answer(id: String, yes: bool) -> () => |h| h.trust(&id, yes);

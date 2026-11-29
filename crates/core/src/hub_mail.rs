@@ -45,6 +45,8 @@ pub struct MailState {
     seen: HashSet<i64>,
     /// The last agent list sent over the link.
     sent_agents: String,
+    /// Your messages from a phone (`pane_say`) that wait for the agent to finish its turn.
+    said: HashMap<String, Vec<String>>,
 }
 
 fn now() -> u64 {
@@ -271,7 +273,7 @@ impl Hub {
             (p.row.session.clone(), p.row.tree.clone(), p.row.connection.clone())
         };
         let Some(session) = session.filter(|s| crate::handover::session_ok(s)) else {
-            return Ok(json!({ "session": false, "items": [], "more": 0 }));
+            return Ok(json!({ "session": false, "items": [], "more": 0, "waiting": self.said_waiting(id) }));
         };
         let claude = self.claude_dir(connection.as_deref());
         let near = crate::handover::project_dir(&claude, std::path::Path::new(&tree)).join(format!("{session}.jsonl"));
@@ -286,7 +288,7 @@ impl Hub {
         };
         let text = crate::transcript::tail(&file).map_err(|e| e.to_string())?;
         let (items, more) = crate::transcript::items(&text);
-        Ok(json!({ "session": true, "items": items, "more": more }))
+        Ok(json!({ "session": true, "items": items, "more": more, "waiting": self.said_waiting(id) }))
     }
 
     /// `open_prs` (SPEC 42.2): the open PRs of the repos you follow, newest first,
@@ -309,29 +311,72 @@ impl Hub {
     /// terminal (a phone). It goes in as one paste with Enter, as you would type it,
     /// and only when the agent waits for you: a paste into a turn that runs, or into
     /// a permit prompt, would answer something else.
-    pub fn pane_say(&self, id: &str, text: &str) -> Res<()> {
+    pub fn pane_say(&self, id: &str, text: &str) -> Res<Value> {
         let view = self.views().into_iter().find(|v| v.id == id).ok_or(format!("no pane {id}"))?;
         if view.kind != "claude" {
             return Err("Only a Claude agent takes a message.".into());
         }
-        if view.permit.is_some() {
-            return Err("The agent waits for a permit: Allow or Deny first.".into());
+        let busy = view.permit.is_some() || !matches!(view.lamp.as_str(), "idle" | "turn" | "error" | "limit");
+        if view.lamp.as_str() == "ended" {
+            return Err("The agent ended. Start it again on the computer.".into());
         }
-        match view.lamp.as_str() {
-            "idle" | "turn" | "error" | "limit" => {}
-            "ended" => return Err("The agent ended. Start it again on the computer.".into()),
-            _ => return Err("The agent is working. Send your message when it waits for you.".into()),
+        // While it works (or asks), your message waits, as in Claude Code: it goes in
+        // when the turn ends. Only a message waits; a bare Enter does not.
+        if busy {
+            let text = mail::clean(text).ok_or("The agent is working: there is no task in its prompt to send now.")?;
+            let mut st = self.mail.lock().unwrap();
+            let q = st.said.entry(id.to_owned()).or_default();
+            if q.len() >= 10 {
+                return Err("10 messages wait for this agent already.".into());
+            }
+            q.push(text);
+            tracing::info!(target: "sb::mail", pane = id, waiting = q.len(), "your message waits");
+            return Ok(json!({ "queued": true }));
         }
         // No text: only Enter, which sends what waits in the prompt (the task of Fix it).
         let Some(text) = mail::clean(text) else {
             tracing::info!(target: "sb::mail", pane = id, "your Enter");
-            return self.input(id, b"\r");
+            self.input(id, b"\r")?;
+            return Ok(json!({ "queued": false }));
         };
         tracing::info!(target: "sb::mail", pane = id, chars = text.chars().count(), "your message");
-        self.input(id, crate::hub::bracketed_paste(&text).as_bytes())?;
-        // Enter on its own, after the paste, so the prompt takes the paste first.
+        self.type_in(id, &text)?;
+        Ok(json!({ "queued": false }))
+    }
+
+    /// One paste, then Enter on its own, so the prompt takes the paste first.
+    fn type_in(&self, id: &str, text: &str) -> Res<()> {
+        self.input(id, crate::hub::bracketed_paste(text).as_bytes())?;
         std::thread::sleep(Duration::from_millis(150));
         self.input(id, b"\r")
+    }
+
+    /// Your waiting messages, as one, once the agent has waited for you a moment.
+    fn say_pump(&self, pane: &str) {
+        let lamp = self.views().into_iter().find(|v| v.id == pane).map(|v| if v.permit.is_some() { "needs".to_owned() } else { v.lamp.as_str().to_owned() });
+        let Some(lamp) = lamp else { return };
+        let texts = {
+            let mut st = self.mail.lock().unwrap();
+            let settled = st.lamp.get(pane).filter(|(l, _)| *l == lamp).map_or(0, |(_, t)| t.elapsed().as_secs());
+            if !matches!(lamp.as_str(), "idle" | "turn") || settled < mail::SETTLE_SECS {
+                return;
+            }
+            st.said.remove(pane).unwrap_or_default()
+        };
+        if texts.is_empty() {
+            return;
+        }
+        if let Err(err) = self.type_in(pane, &texts.join("\n\n")) {
+            tracing::warn!(target: "sb::mail", pane, %err, "type your message");
+            self.mail.lock().unwrap().said.entry(pane.to_owned()).or_default().splice(0..0, texts);
+            return;
+        }
+        tracing::info!(target: "sb::mail", pane, n = texts.len(), "your waiting messages typed in");
+    }
+
+    /// Your messages that wait for this agent, oldest first.
+    pub fn said_waiting(&self, pane: &str) -> Vec<String> {
+        self.mail.lock().unwrap().said.get(pane).cloned().unwrap_or_default()
     }
 
     /// The Stop hook of a pane (SPEC 40.4): the waiting messages, as the reason
@@ -354,7 +399,7 @@ impl Hub {
     /// Each second: the lamps, the queues, and the agent list for the link.
     pub(crate) fn mail_tick(&self) {
         let views = self.views();
-        let waiting: Vec<String> = {
+        let waiting: HashSet<String> = {
             let mut st = self.mail.lock().unwrap();
             for v in &views {
                 let lamp = if v.permit.is_some() { "needs".to_owned() } else { v.lamp.as_str().to_owned() };
@@ -363,10 +408,11 @@ impl Hub {
                     *e = (lamp, Instant::now());
                 }
             }
-            st.queue.iter().filter(|(_, q)| !q.is_empty()).map(|(p, _)| p.clone()).collect()
+            st.queue.iter().filter(|(_, q)| !q.is_empty()).map(|(p, _)| p.clone()).chain(st.said.iter().filter(|(_, q)| !q.is_empty()).map(|(p, _)| p.clone())).collect()
         };
         for pane in waiting {
             if views.iter().any(|v| v.id == pane) {
+                self.say_pump(&pane);
                 self.mail_pump(&pane);
             }
         }
