@@ -443,12 +443,30 @@
         const lines = screenLines(p.tail);
         return `<div class="t2" style="padding:4px 2px 8px">No conversation file yet. Its last lines:</div><pre class="m-screen">${lines.length ? esc(lines.join("\n")) : "Nothing yet."}</pre>` + waitingBubbles(c);
       }
-      const rows = c.items.map((x) => {
-        if (x.kind === "you") return `<div class="m-msg you"><div class="m-bub">${mdi(x.text).replace(/\n/g, "<br>")}</div></div>`;
-        if (x.kind === "claude") return `<div class="m-msg claude">${mdx(x.text)}</div>`;
+      const tool = (x) => {
         const st = x.output === null || x.output === undefined ? "run" : x.error ? "err" : "ok";
         return `<details class="m-tool ${st}"><summary><span class="m-ti" aria-hidden="true">${st === "err" ? "✕" : st === "run" ? "•" : "✓"}</span><span class="m-tl">${esc(x.label)}</span></summary>${x.input ? `<pre class="m-block"><code>${esc(x.input)}</code></pre>` : ""}${x.output ? `<pre class="m-block out"><code>${esc(x.output)}</code></pre>` : ""}</details>`;
-      }).join("");
+      };
+      // A run of 3 or more tools folds into one row, as in the Claude app; the last one
+      // stays in view, so you see what runs now.
+      const out = [];
+      for (let k = 0; k < c.items.length; k++) {
+        const x = c.items[k];
+        if (x.kind === "you") { out.push(`<div class="m-msg you"><div class="m-bub">${mdi(x.text).replace(/\n/g, "<br>")}</div></div>`); continue; }
+        if (x.kind === "claude") { out.push(`<div class="m-msg claude">${mdx(x.text)}</div>`); continue; }
+        let j = k;
+        while (j + 1 < c.items.length && c.items[j + 1].kind === "tool") j++;
+        const run = c.items.slice(k, j + 1);
+        if (run.length >= 3) {
+          const folded = run.slice(0, -1);
+          const bad = folded.filter((y) => y.error).length;
+          const key = `${p.id}|${folded[0].id}`;
+          out.push(`<details class="m-tools" data-fold="${esc(key)}"${S.open.has(`fold|${key}`) ? " open" : ""}><summary><span class="m-ti" aria-hidden="true">›</span><span class="m-tl">Used ${folded.length} tools${bad ? ` · ${bad} failed` : ""}</span></summary>${folded.map(tool).join("")}</details>`);
+          out.push(tool(run.at(-1)));
+        } else out.push(...run.map(tool));
+        k = j;
+      }
+      const rows = out.join("");
       const queued = waitingBubbles(c);
       const more = c.more ? `<div class="t2 m-older">${c.more} older message${c.more > 1 ? "s" : ""} on the computer</div>` : "";
       const waiting = ["idle", "turn"].includes(p.lamp) && !p.permit ? promptText(p.tail) : "";
@@ -647,6 +665,10 @@
       if (d.asknote !== undefined) { const n = notesOf(r, s.id, s.take).find((x) => x.key === nk); S.sel = n?.line && n.file ? { path: n.file, side: n.side, start: n.line, line: n.line } : S.sel; return askSheet(r, s, n ? `About your note "${n.text}": ` : ""); }
     });
 
+    root.addEventListener("toggle", (e) => {
+      const f = e.target.closest?.("[data-fold]");
+      if (f && e.target === f) S.open[f.open ? "add" : "delete"](`fold|${f.dataset.fold}`);
+    }, true);
     root.addEventListener("input", (e) => {
       if (e.target.matches("[data-find]")) {
         S.find = e.target.value;

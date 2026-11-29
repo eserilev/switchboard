@@ -44,6 +44,7 @@
     { kind: "claude", text: "I'll look at it.\n\n```rust\nfn a_very_long_function_name_that_runs_past_the_edge_of_a_phone_screen(x: u64) -> u64 { x }\n```\n\n- one\n- **two**", at: 2 },
     { kind: "tool", id: "t1", name: "Read", label: "Read store/lib.rs", input: "/x/store/lib.rs", output: "line 1", error: false, at: 3 },
     { kind: "tool", id: "t2", name: "Bash", label: "Run the tests", input: "cargo test", output: "1 failed", error: true, at: 4 },
+    { kind: "tool", id: "t2b", name: "Grep", label: "Searched for compact", input: "compact", output: "3 hits", error: false, at: 4 },
     { kind: "tool", id: "t3", name: "Edit", label: "Edited store/lib.rs", input: "/x/store/lib.rs", output: null, error: false, at: 5 },
     { kind: "claude", text: "<img src=x onerror=window.__x=2> Done.", at: 6 },
     { kind: "claude", text: "The fix:\n\n1. Round it:\n   ```python\n   (basis_points * SLOT_DURATION_MS + BASIS_POINTS // 2) // BASIS_POINTS\n   ```\n2. See `consensus/types/src/core/chain_spec.rs:1058` for the constant.", at: 7 },
@@ -182,11 +183,17 @@
   check("your message is a bubble on the right", (() => { const y = $(".m-msg.you"); return y && y.querySelector(".m-bub") && y.getBoundingClientRect().right > window.innerWidth - 30 && y.getBoundingClientRect().left > 40; })());
   check("Claude's text is markdown: a list, bold, and a code block that scrolls sideways", (() => { const c = $$(".m-msg.claude")[0]; const b = c.querySelector(".m-block"); return c.querySelectorAll("li").length === 2 && c.querySelector("li b") && b && getComputedStyle(b).overflowX === "auto" && b.scrollWidth > b.clientWidth; })());
   check("the page never scrolls sideways", document.documentElement.scrollWidth <= window.innerWidth && $(".m-stream").scrollWidth <= $(".m-stream").clientWidth + 1);
-  check("each tool is one small closed row with what it did", $$(".m-tool").length === 3 && $$(".m-tool").every((d) => !d.open) && $$(".m-tool .m-tl").map((x) => x.textContent).join("|") === "Read store/lib.rs|Run the tests|Edited store/lib.rs");
-  check("a failed tool and a running one show as such", $$(".m-tool")[1].classList.contains("err") && $$(".m-tool")[2].classList.contains("run"));
-  $$(".m-tool summary")[1].click();
+  check("a run of tools folds into one row, with the last one in view", $$(".m-tools").length === 1 && $(".m-tools > summary").textContent.includes("Used 3 tools · 1 failed") && !$(".m-tools").open && $$(".m-tool").at(-1).parentElement.classList.contains("m-stream") && $$(".m-tool").at(-1).textContent.includes("Edited store/lib.rs"));
+  check("the last tool runs, so it shows as running", $$(".m-tool").at(-1).classList.contains("run"));
+  $(".m-tools > summary").click();
   await wait(20);
-  check("a tap opens a tool row: its command and its output", $$(".m-tool")[1].open && $$(".m-tool")[1].textContent.includes("cargo test") && $$(".m-tool")[1].textContent.includes("1 failed"));
+  check("a tap on the fold shows each tool, as small closed rows", $(".m-tools").open && $$(".m-tools .m-tool .m-tl").map((x) => x.textContent).join("|") === "Read store/lib.rs|Run the tests|Searched for compact" && $$(".m-tools .m-tool")[1].classList.contains("err"));
+  $$(".m-tools .m-tool summary")[1].click();
+  await wait(20);
+  check("a tap opens a tool row: its command and its output", $$(".m-tools .m-tool")[1].open && $$(".m-tools .m-tool")[1].textContent.includes("cargo test") && $$(".m-tools .m-tool")[1].textContent.includes("1 failed"));
+  emit("panes", panes);
+  await wait(20);
+  check("the fold stays open across an update", $(".m-tools")?.open);
   location.hash = "#agent/p9/top";
   await wait(80);
   check("#agent/<id>/top opens the chat at its start", $(".m-who")?.textContent.includes("#10566 fix") && $(".m-stream").scrollTop === 0);
