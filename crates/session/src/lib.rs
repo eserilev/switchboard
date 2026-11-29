@@ -398,4 +398,47 @@ mod tests {
         refused("d1", true, false, false);
         refused("d1", true, true, true);
     }
+
+    /// The stable-Rust part of the fuzzing (fuzz/hub_accept): random bytes from the
+    /// network never get a session for an unlisted device, never panic, and never pair
+    /// without the secret.
+    #[test]
+    fn random_bytes_get_no_session() {
+        struct Wire<'a>(&'a [u8]);
+        impl Read for Wire<'_> {
+            fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+                self.0.read(b)
+            }
+        }
+        impl Write for Wire<'_> {
+            fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let hub = keypair().unwrap();
+        let mut seed: u64 = 0xf00d;
+        for k in 0..3000usize {
+            let len = (k * 7) % 200;
+            let bytes: Vec<u8> = (0..len)
+                .map(|_| {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 7;
+                    seed ^= seed << 17;
+                    seed as u8
+                })
+                .collect();
+            // A plausible frame head: a length that fits what follows.
+            let mut framed = vec![0, (len.saturating_sub(2)) as u8];
+            framed.extend(&bytes);
+            for b in [&bytes[..], &framed[..]] {
+                assert!(accept(&mut Wire(b), &hub, |_, _| false).is_err());
+                if let Ok((_, _, _, mut open)) = pair_accept(&mut Wire(b), &hub, &[9; 32]) {
+                    assert!(open.recv(&mut Wire(&[]), 4096).is_err());
+                }
+            }
+        }
+    }
 }
