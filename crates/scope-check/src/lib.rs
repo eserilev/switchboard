@@ -49,14 +49,14 @@ pub const ARGS: u8 = 4;
 pub const READ_CMDS: &[u8] = b"panes open_prs pane_chat mail_list mail_agents connections repos layouts settings reviews review_prior \
 review_chat review_view review_diff review_file_rows review_context review_files \
 review_file_diff review_drafts_text review_post_preview tasks task_history today \
-today_job today_repo_check review_step_note relay_state today_board";
+today_job today_repo_check review_step_note relay_state today_board today_watching";
 
 /// Commands that change a review, a list or a mark, and post a review to GitHub.
 /// They run no agent and no program of yours.
 pub const REVIEW_CMDS: &[u8] = b"review_open_local review_step_seen review_dismiss review_mark review_pin \
 review_draft review_pin_edit review_draft_edit review_comment review_summary \
 review_post review_range review_mark_reviewed review_base review_base_update \
-today_done today_later today_looked pane_seen pane_rename pane_reorder task_add \
+today_done today_later today_looked today_watch pane_seen pane_rename pane_reorder task_add \
 task_edit task_status task_move task_delete task_copy task_restore sprint_new \
 sprint_edit sprint_close task_link task_unlink";
 

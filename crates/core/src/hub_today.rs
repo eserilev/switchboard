@@ -64,6 +64,12 @@ pub struct TodayState {
 /// The settings of Check what is already done: why each row it marked Done is done,
 /// and the last event of each row it read, so an unchanged row is not read again.
 const DONE_WHY_KEY: &str = "today.done_why";
+/// The watch list (39.15).
+const WATCH_KEY: &str = "today.watch";
+
+fn today_sweep_key(repo: &str, number: u64) -> String {
+    crate::today_sweep::key(repo, number)
+}
 const SWEPT_KEY: &str = "today.swept";
 /// At most this many rows are read in one run, and a run on its own after a
 /// refresh waits this long after the last one.
@@ -243,6 +249,13 @@ pub fn fetch(gh: &dyn Gh, me: &str, cfg: &today::TodayCfg, t: u64) -> (Option<Da
     (Some(data), err)
 }
 
+/// One PR by its number, with the fields of a search (39.15).
+pub fn fetch_pr(gh: &dyn Gh, repo: &str, number: u64) -> Res<Option<today::Pr>> {
+    let (o, n) = repo.split_once('/').ok_or("not owner/repo")?;
+    let q = format!("query($o: String!, $n: String!, $num: Int!) {{ repository(owner: $o, name: $n) {{ pullRequest(number: $num) {{ {} }} }} }}", today::PR_FIELDS);
+    Ok(gh.graphql(&q, json!({ "o": o, "n": n, "num": number }))?.and_then(|v| today::parse_pr(&v["repository"]["pullRequest"])))
+}
+
 /// The search of Open to review in one repo: open, not a draft, not yours, and no
 /// approving review yet.
 pub fn pool_search(me: &str, repo: &str, order: &str) -> String {
@@ -257,7 +270,15 @@ impl Hub {
             Err(e) => return (None, None, Some(e)),
         };
         let gh = self.gh.read().unwrap().clone();
-        let (data, err) = fetch(gh.as_ref(), &me, &self.config().today, now());
+        let (mut data, err) = fetch(gh.as_ref(), &me, &self.config().today, now());
+        // The watch list (39.15): each PR on its own, open or not.
+        if let Some(d) = data.as_mut() {
+            let list = self.today_watch_list();
+            d.watch = std::thread::scope(|s| {
+                let hs: Vec<_> = list.iter().map(|w| { let gh = gh.clone(); s.spawn(move || fetch_pr(gh.as_ref(), &w.repo, w.number)) }).collect();
+                hs.into_iter().filter_map(|h| h.join().ok().and_then(|r| r.ok()).flatten()).collect()
+            });
+        }
         (data, Some(me), err)
     }
 
@@ -624,6 +645,7 @@ impl Hub {
             o.insert("sweeping".into(), json!(sweeping));
             o.insert("sweep_note".into(), json!(note));
             o.insert("done_why".into(), json!(self.today_done_why()));
+            o.insert("watched".into(), json!(self.today_watch_list().iter().map(|w| today_sweep_key(&w.repo, w.number)).collect::<Vec<_>>()));
         }
         Ok(out)
     }
@@ -643,6 +665,15 @@ impl Hub {
             (Some(d), Some(me)) => today::board(&d, &Ctx { cfg: &cfg, me: me.to_lowercase(), now: now() }),
             _ => vec![],
         };
+        let mut meta = meta;
+        meta["cards"] = json!(self.with_reviews(cards));
+        meta["watched"] = json!(self.today_watch_list().iter().map(|w| today_sweep_key(&w.repo, w.number)).collect::<Vec<_>>());
+        Ok(meta)
+    }
+
+    /// The cards, each with its Switchboard review when one is open: its take
+    /// (verdict, summary, counts), for Claude's summary on the card.
+    fn with_reviews(&self, cards: Vec<today::Card>) -> Vec<Value> {
         let reviews: Vec<(String, u64, Value)> = self
             .reviews
             .lock()
@@ -660,7 +691,7 @@ impl Hub {
                 (r.row.repo.to_lowercase(), r.row.number, v)
             })
             .collect();
-        let out: Vec<Value> = cards
+        cards
             .into_iter()
             .map(|c| {
                 let review = reviews.iter().find(|(repo, n, _)| *repo == c.repo.to_lowercase() && *n == c.number).map(|(_, _, v)| v.clone());
@@ -668,9 +699,65 @@ impl Hub {
                 v["review"] = review.unwrap_or(Value::Null);
                 v
             })
+            .collect()
+    }
+
+    // ---------- the watch list (39.15) ----------
+
+    pub fn today_watch_list(&self) -> Vec<today::Watch> {
+        let raw = self.store.lock().unwrap().get(WATCH_KEY).ok().flatten();
+        raw.and_then(|r| serde_json::from_str(&r).ok()).unwrap_or_default()
+    }
+
+    /// Adds a PR to the watch list (`on`), or takes it off. `pr` is a link or
+    /// `owner/repo#123`. An added PR loads at once. Gives the list.
+    pub fn today_watch(&self, pr: &str, on: bool) -> Res<Value> {
+        let (repo, number) = today::watch_of(pr).ok_or("Paste a PR link, or owner/repo#123.")?;
+        let mut list = self.today_watch_list();
+        let at = list.iter().position(|w| w.repo.eq_ignore_ascii_case(&repo) && w.number == number);
+        match (on, at) {
+            (true, None) => {
+                let gh = self.gh.read().unwrap().clone();
+                let got = fetch_pr(gh.as_ref(), &repo, number)?.ok_or(format!("{repo}#{number} is not a PR you can read."))?;
+                list.insert(0, today::Watch { repo: got.repo.clone(), number, at: now() });
+                if let Some(d) = self.today.lock().unwrap().data.as_mut() {
+                    d.watch.retain(|p| !(p.repo.eq_ignore_ascii_case(&got.repo) && p.number == number));
+                    d.watch.push(got);
+                }
+            }
+            (false, Some(i)) => {
+                list.remove(i);
+            }
+            _ => {}
+        }
+        let v = serde_json::to_string(&list).map_err(|e| e.to_string())?;
+        self.store.lock().unwrap().set(WATCH_KEY, &v).map_err(|e| e.to_string())?;
+        self.sink.emit("today", json!({ "refreshing": self.today.lock().unwrap().running }));
+        Ok(json!(list))
+    }
+
+    /// The watch list as cards, with each one's review, and the PRs not loaded yet.
+    pub fn today_watching(&self) -> Res<Value> {
+        self.today_restore();
+        let cfg = self.config().today;
+        let list = self.today_watch_list();
+        let (data, me, meta) = {
+            let st = self.today.lock().unwrap();
+            let meta = json!({ "login": st.me, "updated": st.fetched, "refreshing": st.running, "error": st.error, "loaded": st.data.is_some() });
+            (st.data.clone(), st.me.clone(), meta)
+        };
+        let cards = match (data, me) {
+            (Some(d), Some(me)) => today::watch_cards(&d, &Ctx { cfg: &cfg, me: me.to_lowercase(), now: now() }, &list),
+            _ => vec![],
+        };
+        let missing: Vec<String> = list
+            .iter()
+            .filter(|w| !cards.iter().any(|c| c.repo.eq_ignore_ascii_case(&w.repo) && c.number == w.number))
+            .map(|w| format!("{}#{}", w.repo, w.number))
             .collect();
         let mut meta = meta;
-        meta["cards"] = json!(out);
+        meta["cards"] = json!(self.with_reviews(cards));
+        meta["missing"] = json!(missing);
         Ok(meta)
     }
 

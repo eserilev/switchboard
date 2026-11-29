@@ -905,6 +905,9 @@ body.rail-wide .nav svg { width: 16px; height: 16px; }
 .tdmodes .nc { margin-left: 4px; color: var(--accent); font: 600 11px/1 var(--mono); }
 .bdbody { min-height: 0; overflow-y: auto; padding: 16px 20px 40px; outline: none; }
 .bdsum { margin: 0 0 14px; color: var(--muted); }
+.bdadd { display: flex; gap: 8px; margin: 0 0 14px; max-width: 640px; }
+.bdadd input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); font: 13px/1.3 var(--body); }
+.bdcard.g-done { opacity: .8; border-left-color: var(--muted); }
 .bdgroup { margin-bottom: 26px; }
 .bdgroup h2 { margin: 0; color: var(--muted); font: 700 11px/1 var(--body); letter-spacing: .06em; text-transform: uppercase; }
 .bdgroup h2 span { margin-left: 4px; color: var(--soft); }

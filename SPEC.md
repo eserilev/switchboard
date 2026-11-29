@@ -3170,6 +3170,15 @@ Some rows can not leave the list on their own: an issue that asked you long ago,
 - **When.** After each refresh, at most once an hour, and it skips a row whose newest event it already read. **Check what's done** in the bar runs it now over every row. The line under the progress bar says what it found ("Found 2 rows were done and 1 task is done. See Done.") or that nothing more is done.
 - `today_sweep` is a command of the `ask` class (41.7). The reasons live in the setting `today.done_why`, the rows read in `today.swept`.
 
+### 39.15 The watch list
+
+PRs you want to keep in sight, yours or ones you review, so you never lose track of one. A third view of Today, **Watching**, after To do and My open PRs.
+
+- **Add** a PR in the box at the top ("Paste a PR link, or owner/repo#123"), with **Watch** on any card of My open PRs, or with **Watch this PR** in the side panel of a Today row. The PR loads at once; a text that is not a PR, or a PR you can not read, says so and keeps your text.
+- **A card** is the same as on My open PRs (39.1), for any PR: who wrote it when it is not you, CI, the conflict, the reviews (each reviewer's latest, yours too), open threads, what waits on you (Today's rules: yours for your PR, the review rules for another's), and Claude's take with Summarize or Open review. Fix with an agent is only on your own open PRs.
+- **Groups:** Waits on you, Ready to merge, Waiting on others, Drafts, Finished. A merged or closed PR moves to Finished and says Merged or Closed; it stays until you press **Stop watching**.
+- Each refresh loads every watched PR again (one GraphQL query each, by number, with the fields of the search). The list lives in the setting `today.watch`, newest first. Commands: `today_watch(pr, on)` (`review` class) and `today_watching` (`read` class).
+
 ## 40. Messages between agents
 
 An agent sends a message to another agent, on the same machine or on the other one (your computer and the server). The message lands with no click from you: at the end of the receiver's turn, or at once when it is idle. You chose this over a click for each message, knowing that an agent that reads hostile text (a PR, an issue) can steer another one. The limits in 40.6 stop a loop; they do not stop a single bad message.

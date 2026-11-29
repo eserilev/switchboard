@@ -21,7 +21,7 @@
     done: [it(77, "assigned", "jimmy asked you 391 days ago.", { done_at: Math.floor(Date.now() / 1000) - 60 })], later: [], hidden: [], notes: [], login: "me",
     done_why: { "sigp/lighthouse#77": "Claude: #9811 merged and adds this." }, sweeping: false, sweep_note: "Found 1 row was done. See Done.", updated: Math.floor(Date.now() / 1000), refreshing: false, error: null, loaded: true,
   };
-  const card = (n, group, extra = {}) => ({ repo: "sigp/lighthouse", number: n, title: `PR ${n}`, url: `https://github.com/sigp/lighthouse/pull/${n}`, group, draft: group === "draft", size: 40, age_days: 3, quiet_days: 1,
+  const card = (n, group, extra = {}) => ({ repo: "sigp/lighthouse", number: n, title: `PR ${n}`, url: `https://github.com/sigp/lighthouse/pull/${n}`, author: "me", mine: true, state: "OPEN", group, draft: group === "draft", size: 40, age_days: 3, quiet_days: 1,
     ci: "passing", failing: [], conflict: false, decision: "", approved_by: [], changes_by: [], requested: [], open_threads: 0, in_queue: false, todo: [], detail: [], review: null, ...extra });
   T.answers.today_board = { loaded: true, cards: [
     card(1, "fix", { ci: "failing", failing: ["lint", "test"], todo: ["Fix CI: `lint` fails and 1 more."], detail: ["Check `lint`: failure."], review: { id: "r9", status: "ready", round: 2, verdict: "change", summary: "The cache is not cleared on reorg.", notes: 2, steps: 5 } }),
@@ -47,7 +47,7 @@
     T.answers.today = { ...T.answers.today, sweeping: false };
     window.SBToday.draw();
     await upto(() => !$("#tdsweep").disabled);
-        check("the view tabs are To do and My open PRs", all("#view-today .tdmodes button").map((b) => b.textContent.trim()).join("|") === "To do|My open PRs" && $('#view-today [data-mode="list"]').getAttribute("aria-selected") === "true");
+        check("the view tabs are To do, My open PRs and Watching", all("#view-today .tdmodes button").map((b) => b.textContent.trim()).join("|") === "To do|My open PRs|Watching" && $('#view-today [data-mode="list"]').getAttribute("aria-selected") === "true");
 
     $('#view-today [data-mode="board"]').click();
     await upto(() => $("#view-today .bdcard"));
@@ -97,6 +97,38 @@
     window.SBToday.draw();
     await upto(() => $(".tdall"));
     check("no open PRs says so", $(".tdall")?.textContent === "You have no open PRs.");
+
+    // Watching (39.15): your watch list, yours and others' PRs, add and stop.
+    T.answers.today_watching = { loaded: true, missing: ["sigp/lighthouse#99"], cards: [
+      card(20, "fix", { mine: false, author: "bob", state: "OPEN", todo: ["Review asked of you 2 days ago."] }),
+      card(21, "waiting", { mine: true, author: "me", state: "OPEN" }),
+      card(22, "done", { mine: false, author: "ann", state: "MERGED" }),
+    ] };
+    T.answers.today_watch = (a) => (a.pr === "bad" ? (() => { throw "Paste a PR link, or owner/repo#123."; })() : []);
+    $('#view-today [data-mode="watch"]').click();
+    await upto(() => $("#view-today #bdadd") && $(".bdcard"));
+    const wg = all("#view-today .bdgroup h2").map((h) => h.textContent).join("|");
+    check("Watching groups the watched PRs: what waits on you, others, finished", wg === "Waits on you 1|Waiting on others 1|Finished 1", wg);
+    check("Watching says how many wait on you, and which still load", $(".bdsum")?.textContent === "3 watched PRs, 1 waits on you." && $(".bdhint")?.textContent.includes("sigp/lighthouse#99"), $(".bdsum")?.textContent);
+    const wc = all(".bdcard");
+    check("another's PR says who wrote it and has no Fix button", wc[0].textContent.includes("by bob") && !wc[0].querySelector('[data-bact="fix"]'));
+    check("a merged PR says Merged, and shows no CI or to-do", wc[2].textContent.includes("Merged") && !wc[2].querySelector(".bdtodo") && !wc[2].querySelector(".bdtake"));
+    check("every watched card has Stop watching", wc.every((c) => c.querySelector('[data-bact="unwatch"]')?.textContent === "Stop watching"));
+    wc[2].querySelector('[data-bact="unwatch"]').click();
+    await upto(() => called("today_watch").length);
+    check("Stop watching takes it off the list", JSON.stringify(called("today_watch").at(-1)?.[1]) === JSON.stringify({ pr: "sigp/lighthouse#22", on: false }));
+    $("#bdaddin").value = "https://github.com/sigp/lighthouse/pull/30";
+    $("#bdaddin").dispatchEvent(new Event("input", { bubbles: true }));
+    $("#bdadd").requestSubmit();
+    await upto(() => called("today_watch").length === 2);
+    check("the box adds a PR by its link", JSON.stringify(called("today_watch").at(-1)?.[1]) === JSON.stringify({ pr: "https://github.com/sigp/lighthouse/pull/30", on: true }));
+    await upto(() => $("#bdaddin")?.value === "");
+    check("then the box is empty", $("#bdaddin").value === "");
+    $("#bdaddin").value = "bad";
+    $("#bdaddin").dispatchEvent(new Event("input", { bubbles: true }));
+    $("#bdadd").requestSubmit();
+    await upto(() => T.toasts.some((t) => t.includes("owner/repo#123")));
+    check("a bad text says what to paste, and keeps it", T.toasts.some((t) => t.includes("owner/repo#123")) && $("#bdaddin").value === "bad");
 
     $('#view-today [data-mode="list"]').click();
     await upto(() => $("#view-today .tdsec"));

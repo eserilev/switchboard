@@ -10,7 +10,7 @@
   // `undo`: the last Done or Later, to take back. `g`: Leader-free `g` waits for a number.
   const D = { job: load("job") || "Everything", v: null, sel: null, later: null, undo: null, g: false, busy: false, fresh: 0, menu: null, form: null,
     // `mode`: the list ("list") or the board of your open PRs ("board"). `b`: the board.
-    mode: load("mode") === "board" ? "board" : "list", b: null, bbusy: {} };
+    mode: ["board", "watch"].includes(load("mode")) ? load("mode") : "list", b: null, w: null, bbusy: {}, wadd: "" };
   const view = () => $("#view-today");
   const keyOf = (i) => `${i.repo.toLowerCase()}#${i.number}#${i.section === "changed" ? "c" : ""}`;
   const rows = () => (D.v ? D.v.sections.flatMap((s) => s.items) : []);
@@ -52,6 +52,9 @@
     if (D.v && !byKey(D.sel)) D.sel = rows()[0] ? keyOf(rows()[0]) : null;
     if (D.mode === "board") {
       try { D.b = await call("today_board"); } catch (e) { toast(e); }
+    }
+    if (D.mode === "watch") {
+      try { D.w = await call("today_watching"); } catch (e) { toast(e); }
     }
     if (S.tab === "today") draw();
     window.SB.drawTabs();
@@ -101,6 +104,7 @@
         <button class="linkish" type="button" data-act="open">Open on GitHub <kbd>o</kbd></button>
         <button class="linkish" type="button" data-act="task">Make a task <kbd>t</kbd></button>
         ${i.issue ? "" : `<button class="linkish" type="button" data-act="review">Start review <kbd>r</kbd></button>`}
+        ${i.issue ? "" : `<button class="linkish" type="button" data-act="watch">${(D.v?.watched || []).includes(`${i.repo.toLowerCase()}#${i.number}`) ? "Stop watching" : "Watch this PR"}</button>`}
         <button class="linkish" type="button" data-act="about">Tell Claude about this one</button>
       </div>`;
   }
@@ -108,8 +112,13 @@
   // ---------- the board of your open PRs ----------
 
   const GROUPS = [["fix", "Needs you", "Something waits on you: fix it, answer, or rebase."], ["ready", "Ready to merge", "Approved, and CI passes."],
-    ["waiting", "Waiting on reviewers", "Nothing to do but wait, or ask someone."], ["draft", "Drafts", "Not ready for review yet."]];
+    ["waiting", "Waiting on reviewers", "Nothing to do but wait, or ask someone."], ["draft", "Drafts", "Not ready for review yet."],
+    ["done", "Finished", "Merged or closed. Stop watching when you are done with it."]];
+  // The cards of the view that shows: the board of your PRs, or the watch list.
+  const cardsOf = (src) => (src === "w" ? D.w : D.b)?.cards || [];
+  const keyOfCard = (c) => `${c.repo.toLowerCase()}#${c.number}`;
   const prName = (c) => `${c.repo.split("/").pop()}#${c.number}`;
+  const isWatched = (c) => (D.b?.watched || D.w?.cards?.map(keyOfCard) || []).includes(keyOfCard(c));
   const days = (n) => (n === 0 ? "today" : n === 1 ? "1 day" : `${n} days`);
   function ciChip(c) {
     if (c.ci === "failing") return `<span class="bdchip bad" title="${esc(c.failing.join(", "))}">CI fails${c.failing.length > 1 ? ` (${c.failing.length})` : ""}</span>`;
@@ -124,29 +133,35 @@
     return c.draft ? "" : `<span class="bdchip">No reviewer yet</span>`;
   }
   // Claude's summary of the PR: the take of its Switchboard review (SPEC 11).
-  function takeHTML(c, n) {
+  function takeHTML(c, n, src) {
     const r = c.review;
-    if (D.bbusy[`sum${n}`]) return `<div class="bdtake wait">Starting a review…</div>`;
-    if (!r) return `<div class="bdtake none"><span>No summary yet.</span><button class="btn" type="button" data-bact="summary" data-n="${n}">Summarize with Claude</button></div>`;
-    if (["fetching", "writing", "updating"].includes(r.status)) return `<div class="bdtake wait">Claude is reading the PR… <button class="linkish" type="button" data-bact="review" data-n="${n}">Open review</button></div>`;
-    if (r.status === "error") return `<div class="bdtake none"><span>The review stopped with an error.</span><button class="linkish" type="button" data-bact="review" data-n="${n}">Open review</button></div>`;
+    if (D.bbusy[`sum${src}${n}`]) return `<div class="bdtake wait">Starting a review…</div>`;
+    if (!r) return `<div class="bdtake none"><span>No summary yet.</span><button class="btn" type="button" data-bact="summary" data-src="${src}" data-n="${n}">Summarize with Claude</button></div>`;
+    if (["fetching", "writing", "updating"].includes(r.status)) return `<div class="bdtake wait">Claude is reading the PR… <button class="linkish" type="button" data-bact="review" data-src="${src}" data-n="${n}">Open review</button></div>`;
+    if (r.status === "error") return `<div class="bdtake none"><span>The review stopped with an error.</span><button class="linkish" type="button" data-bact="review" data-src="${src}" data-n="${n}">Open review</button></div>`;
     const verdict = { good: "no problems found", change: "needs a change", question: "has a question" }[r.verdict] || r.verdict || "";
     return `<div class="bdtake"><div class="bdtakeh">Claude${verdict ? ` · ${esc(verdict)}` : ""}<span>${r.notes ? `${r.notes} ${r.notes === 1 ? "note" : "notes"} · ` : ""}${r.steps} steps · round ${r.round}</span></div>
       <p>${esc(r.summary || "The review has no summary yet.")}</p>
-      <button class="linkish" type="button" data-bact="review" data-n="${n}">Open review</button></div>`;
+      <button class="linkish" type="button" data-bact="review" data-src="${src}" data-n="${n}">Open review</button></div>`;
   }
-  function cardHTML(c, n) {
-    const chips = [ciChip(c), c.conflict ? `<span class="bdchip bad">Conflicts</span>` : "", reviewChip(c),
+  function cardHTML(c, n, src = "b") {
+    const state = c.state === "MERGED" ? `<span class="bdchip ok">Merged</span>` : c.state === "CLOSED" ? `<span class="bdchip">Closed</span>` : "";
+    const by = c.mine ? "" : `<span class="bdchip">by ${esc(c.author)}</span>`;
+    const chips = [state, by, c.state === "OPEN" ? ciChip(c) : "", c.conflict ? `<span class="bdchip bad">Conflicts</span>` : "", reviewChip(c),
       c.open_threads ? `<span class="bdchip warn">${c.open_threads} open ${c.open_threads === 1 ? "thread" : "threads"}</span>` : "", c.in_queue ? `<span class="bdchip ok">In the merge queue</span>` : ""].join("");
-    const todo = c.todo.length ? `<ul class="bdtodo">${c.todo.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : `<p class="bdnone">Nothing waits on you.</p>`;
-    const fix = c.todo.length && c.group !== "ready" ? `<button class="btn primary" type="button" data-bact="fix" data-n="${n}"${D.bbusy[`fix${n}`] ? " disabled" : ""}>${D.bbusy[`fix${n}`] ? "Starting…" : "Fix with an agent"}</button>` : "";
+    const todo = c.state !== "OPEN" ? "" : c.todo.length ? `<ul class="bdtodo">${c.todo.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : `<p class="bdnone">Nothing waits on you.</p>`;
+    const busy = D.bbusy[`fix${src}${n}`];
+    const fix = c.mine && c.state === "OPEN" && c.todo.length && c.group !== "ready" ? `<button class="btn primary" type="button" data-bact="fix" data-src="${src}" data-n="${n}"${busy ? " disabled" : ""}>${busy ? "Starting…" : "Fix with an agent"}</button>` : "";
+    const watch = src === "w" ? `<button class="btn" type="button" data-bact="unwatch" data-src="${src}" data-n="${n}">Stop watching</button>`
+      : `<button class="btn" type="button" data-bact="${isWatched(c) ? "unwatch" : "watch"}" data-src="${src}" data-n="${n}">${isWatched(c) ? "Watching" : "Watch"}</button>`;
+
     return `<article class="bdcard g-${esc(c.group)}">
       <div class="bdhead"><span class="tdname">${esc(prName(c))}</span><span class="bdmeta">${c.size} ${c.size === 1 ? "line" : "lines"} · open ${esc(days(c.age_days))} · quiet ${esc(days(c.quiet_days))}</span></div>
       <h3 class="bdtitle">${esc(c.title)}</h3>
       <div class="bdchips">${chips}</div>
       ${todo}
-      ${takeHTML(c, n)}
-      <div class="bdacts">${fix}<button class="btn" type="button" data-bact="open" data-n="${n}">Open on GitHub</button></div>
+      ${c.state === "OPEN" ? takeHTML(c, n, src) : ""}
+      <div class="bdacts">${fix}<button class="btn" type="button" data-bact="open" data-src="${src}" data-n="${n}">Open on GitHub</button>${watch}</div>
     </article>`;
   }
   function boardHTML() {
@@ -160,31 +175,51 @@
       return list.length ? `<section class="bdgroup"><h2>${esc(title)} <span>${list.length}</span></h2><p class="bdhint">${esc(hint)}</p><div class="bdgrid">${list.map(([c, n]) => cardHTML(c, n)).join("")}</div></section>` : "";
     }).join("");
   }
-  async function boardAct(act, c, n) {
+  function watchHTML() {
+    const w = D.w;
+    const add = `<form class="bdadd" id="bdadd"><input id="bdaddin" type="text" autocomplete="off" aria-label="A PR to watch" placeholder="Paste a PR link, or owner/repo#123" value="${esc(D.wadd)}"><button class="btn primary" type="submit">Watch</button></form>`;
+    if (!w) return add + `<div class="tdwait">Loading your watch list…</div>`;
+    const missing = w.missing?.length ? `<p class="bdhint">Loading: ${esc(w.missing.join(", "))}.</p>` : "";
+    if (!w.cards.length) return add + missing + (w.missing?.length ? "" : `<div class="tdall">You watch no PRs yet. Add one above, or press Watch on a card or a row.</div>`);
+    const waits = w.cards.filter((c) => c.group === "fix").length;
+    return add + `<p class="bdsum">${w.cards.length} watched ${w.cards.length === 1 ? "PR" : "PRs"}${waits ? `, ${waits} ${waits === 1 ? "waits" : "wait"} on you` : ""}.</p>${missing}` + GROUPS.map(([g, title, hint]) => {
+      const list = w.cards.map((c, n) => [c, n]).filter(([c]) => c.group === g);
+      const t = g === "waiting" ? "Waiting on others" : g === "fix" ? "Waits on you" : title;
+      return list.length ? `<section class="bdgroup"><h2>${esc(t)} <span>${list.length}</span></h2><div class="bdgrid">${list.map(([c, n]) => cardHTML(c, n, "w")).join("")}</div></section>` : "";
+    }).join("");
+  }
+  async function watch(pr, on) {
+    try { await call("today_watch", { pr, on }); } catch (e) { toast(e); return false; }
+    toast(on ? `Watching ${pr}.` : `Stopped watching ${pr}.`);
+    await refresh();
+    return true;
+  }
+  async function boardAct(act, c, n, src = "b") {
     if (!c) return;
     if (act === "open") return invoke("open_url", { url: c.url }).catch(toast);
+    if (act === "watch" || act === "unwatch") return watch(`${c.repo}#${c.number}`, act === "watch");
     if (act === "review" && c.review) { await window.SB.refreshReviews?.(); return setTab(c.review.id); }
     if (act === "summary") {
-      D.bbusy[`sum${n}`] = true; draw();
+      D.bbusy[`sum${src}${n}`] = true; draw();
       try {
         const id = await call("review_open", { url: c.url, roundOf: null });
         await window.SB.refreshReviews?.();
         toast(`Claude is reading ${prName(c)}. Its summary shows here when it is done.`);
         void id;
       } catch (e) { toast(e); }
-      delete D.bbusy[`sum${n}`];
+      delete D.bbusy[`sum${src}${n}`];
       return refresh();
     }
     if (act === "fix") {
       const task = [`Fix PR #${c.number} (${c.title}).`, ...c.todo, ...c.detail].join("\n");
-      D.bbusy[`fix${n}`] = true; draw();
+      D.bbusy[`fix${src}${n}`] = true; draw();
       try {
         const w = await call("pr_work", { repo: c.repo, number: c.number, title: c.title, task });
         await window.SB.refreshPanes();
         window.SB.expand(w.pane);
         toast(w.note || `${w.reused ? "The agent works in the worktree that has" : "New worktree on"} ${w.branch}${w.push ? `, pushes to ${w.push}` : ", cannot push"}. Send the task in its prompt.`);
       } catch (e) { toast(e); }
-      delete D.bbusy[`fix${n}`];
+      delete D.bbusy[`fix${src}${n}`];
       draw();
     }
   }
@@ -225,11 +260,14 @@
     // Keep what you typed and the focus across a redraw.
     const was = el.querySelector("#tdtellin");
     const typed = was ? { value: was.value, focus: document.activeElement === was, at: was.selectionStart } : null;
-    const modes = `<div class="tdmodes" role="tablist" aria-label="View"><button type="button" role="tab" data-mode="list" aria-selected="${D.mode === "list"}">To do</button><button type="button" role="tab" data-mode="board" aria-selected="${D.mode === "board"}">My open PRs${D.b ? ` <span class="nc">${D.b.cards.length}</span>` : ""}</button></div>`;
-    if (D.mode === "board") {
+    const modes = `<div class="tdmodes" role="tablist" aria-label="View"><button type="button" role="tab" data-mode="list" aria-selected="${D.mode === "list"}">To do</button><button type="button" role="tab" data-mode="board" aria-selected="${D.mode === "board"}">My open PRs${D.b ? ` <span class="nc">${D.b.cards.length}</span>` : ""}</button><button type="button" role="tab" data-mode="watch" aria-selected="${D.mode === "watch"}">Watching${D.w ? ` <span class="nc">${D.w.cards.length}</span>` : ""}</button></div>`;
+    if (D.mode === "board" || D.mode === "watch") {
+      const was = el.querySelector("#bdaddin");
+      const typing = was && document.activeElement === was;
       el.innerHTML = `<header class="head tdbar"><h1 class="htitle">Today</h1>${modes}<span class="sp"></span>
         <span class="tdmeta">${meta}</span><button class="btn" type="button" id="tdrefresh" title="Refresh from GitHub"${v.refreshing ? " disabled" : ""}>Refresh</button></header>
-        <div class="bdbody" tabindex="-1">${v.error ? `<div class="tderr" role="alert">${esc(v.error)}</div>` : ""}${boardHTML()}</div>`;
+        <div class="bdbody" tabindex="-1">${v.error ? `<div class="tderr" role="alert">${esc(v.error)}</div>` : ""}${D.mode === "watch" ? watchHTML() : boardHTML()}</div>`;
+      if (typing) { const inp = el.querySelector("#bdaddin"); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
       return;
     }
     el.innerHTML = `<header class="head tdbar"><h1 class="htitle">Today</h1>${modes}<div class="tdjobs" role="tablist" aria-label="Jobs">${tabs}</div><span class="sp"></span>
@@ -531,7 +569,7 @@
     const md = e.target.closest("[data-mode]");
     if (md) { D.mode = md.dataset.mode; save("mode", D.mode); draw(); return refresh(); }
     const ba = e.target.closest("[data-bact]");
-    if (ba) { const n = Number(ba.dataset.n); return boardAct(ba.dataset.bact, D.b?.cards[n], n); }
+    if (ba) { const n = Number(ba.dataset.n); const src = ba.dataset.src || "b"; return boardAct(ba.dataset.bact, cardsOf(src)[n], n, src); }
     const j = e.target.closest("[data-job]");
     if (j) return pickJob(j.dataset.job);
     const fg = e.target.closest("[data-forget]");
@@ -548,9 +586,17 @@
     if (act === "open") return open(it);
     if (act === "task") return makeTask(it).catch(() => {});
     if (act === "review") return review(it).catch(() => {});
+    if (act === "watch" && it) return watch(`${it.repo}#${it.number}`, !(D.v?.watched || []).includes(`${it.repo.toLowerCase()}#${it.number}`));
     if (act === "about" && it) return focusTell(`About ${it.repo}#${it.number} (${it.title}): `);
   });
-  document.addEventListener("submit", (e) => {
+  document.addEventListener("input", (e) => { if (e.target.id === "bdaddin") D.wadd = e.target.value; });
+  document.addEventListener("submit", async (e) => {
+    if (e.target.id === "bdadd") {
+      e.preventDefault();
+      const pr = D.wadd.trim();
+      if (pr && await watch(pr, true)) { D.wadd = ""; draw(); }
+      return;
+    }
     if (e.target.id !== "tdtell") return;
     e.preventDefault();
     tell();

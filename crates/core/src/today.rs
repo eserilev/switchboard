@@ -512,6 +512,9 @@ pub struct Data {
     /// the pool of work you could pick up (Open to review).
     #[serde(default)]
     pub pool: Vec<Pr>,
+    /// The PRs of your watch list (39.15), open or not.
+    #[serde(default)]
+    pub watch: Vec<Pr>,
 }
 
 fn has_label(pr: &Pr, list: &[String]) -> Option<String> {
@@ -960,16 +963,21 @@ pub fn items(data: &Data, breaks: &[Break], ctx: &Ctx) -> Vec<Item> {
     out
 }
 
-/// One of your open PRs on the board of Your open PRs: where it stands, in a few
-/// plain facts, and what to do next (the same rules as Today).
+/// One PR as a card: on the board of your open PRs, and on the watch list. Where it
+/// stands, in a few plain facts, and what to do next (the same rules as Today).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Card {
     pub repo: String,
     pub number: u64,
     pub title: String,
     pub url: String,
-    /// `fix` (something waits on you), `waiting` (on reviewers), `ready` (approved
-    /// and green) or `draft`.
+    pub author: String,
+    /// You wrote it.
+    pub mine: bool,
+    /// OPEN, MERGED or CLOSED.
+    pub state: String,
+    /// `fix` (something waits on you), `ready` (approved and green), `waiting` (on
+    /// others), `draft`, or `done` (merged or closed).
     pub group: String,
     pub draft: bool,
     pub size: u64,
@@ -994,90 +1002,151 @@ pub struct Card {
     pub detail: Vec<String>,
 }
 
-/// The board of Your open PRs: every open PR of yours, with no rule needed to show.
-/// Sorted: what waits on you, then ready, then waiting on reviewers, then drafts;
-/// inside a group, the most urgent first, then the newest activity.
-pub fn board(data: &Data, ctx: &Ctx) -> Vec<Card> {
+/// The card of one PR, and its sort key inside a list.
+fn card(pr: &Pr, ctx: &Ctx, data: &Data, paths: &HashMap<String, Vec<String>>) -> (u32, Card) {
+    let empty = vec![];
+    let mine = ctx.mine(&pr.author);
+    let rules = ctx.cfg.rules(&pr.repo);
+    let known = known_dirs(paths.get(&pr.repo.to_lowercase()).unwrap_or(&empty));
+    let mut detail = vec![];
+    let mut reasons = match (pr.state.as_str(), mine) {
+        ("OPEN", true) => rules_mine(pr, ctx, &rules, &data.merged, &known, &mut detail),
+        ("OPEN", false) => rules_review(pr, ctx, &mut detail),
+        _ => vec![],
+    };
+    reasons.sort_by_key(|r| std::cmp::Reverse(r.weight));
+    let failing: Vec<String> = pr.checks.iter().filter(|c| failed(c)).map(|c| c.name.clone()).collect();
+    let ci = if !failing.is_empty() {
+        "failing"
+    } else if pr.checks.iter().any(|c| c.conclusion == "PENDING" || c.conclusion.is_empty()) || pr.checks_state == "PENDING" {
+        "running"
+    } else if pr.checks.is_empty() && pr.checks_state.is_empty() {
+        "none"
+    } else {
+        "passing"
+    };
+    let latest = |state: &str| -> Vec<String> {
+        // Each reviewer's latest review decides.
+        let mut last: BTreeMap<String, (u64, String)> = BTreeMap::new();
+        for r in pr.reviews.iter().filter(|r| !ctx.cfg.is_bot(&r.author) && r.author != pr.author && r.state != "COMMENTED") {
+            let e = last.entry(r.author.clone()).or_insert((0, String::new()));
+            if r.at >= e.0 {
+                *e = (r.at, r.state.clone());
+            }
+        }
+        last.into_iter().filter(|(_, (_, s))| s == state).map(|(a, _)| a).collect()
+    };
+    let urgent = reasons.iter().any(|r| matches!(r.rule.as_str(), "changes_requested" | "open_threads" | "conflict" | "ci_failed" | "ci_flaky" | "label_wrong" | "requested" | "re_review" | "asked_you"));
+    let group = if pr.state != "OPEN" {
+        "done"
+    } else if pr.draft {
+        "draft"
+    } else if urgent {
+        "fix"
+    } else if pr.decision == "APPROVED" && ci == "passing" || pr.in_queue {
+        "ready"
+    } else {
+        "waiting"
+    };
+    let order = match group {
+        "fix" => 0,
+        "ready" => 1,
+        "waiting" => 2,
+        "draft" => 3,
+        _ => 4,
+    };
+    let top = reasons.first().map(|r| r.weight).unwrap_or(0);
+    let threads_of = |t: &&Thread| !t.resolved && if mine { ctx.other(&t.last_author) } else { !ctx.mine(&t.last_author) };
+    let c = Card {
+        repo: pr.repo.clone(),
+        number: pr.number,
+        title: pr.title.clone(),
+        url: pr.url.clone(),
+        author: pr.author.clone(),
+        mine,
+        state: pr.state.clone(),
+        group: group.into(),
+        draft: pr.draft,
+        size: pr.size,
+        age_days: ctx.days(pr.created),
+        quiet_days: ctx.days(last_event(pr, ctx).max(pr.updated)),
+        ci: ci.into(),
+        failing,
+        conflict: pr.mergeable == "CONFLICTING",
+        decision: pr.decision.clone(),
+        approved_by: latest("APPROVED"),
+        changes_by: latest("CHANGES_REQUESTED"),
+        requested: pr.requests.iter().map(|e| e.author.clone()).collect(),
+        open_threads: pr.threads.iter().filter(threads_of).count(),
+        in_queue: pr.in_queue,
+        todo: reasons.iter().map(|r| r.line.clone()).collect(),
+        detail,
+    };
+    (order * 1000 + (999 - top.min(999)), c)
+}
+
+fn file_paths(data: &Data) -> HashMap<String, Vec<String>> {
     let mut paths: HashMap<String, Vec<String>> = HashMap::new();
     for pr in data.open.iter().chain(&data.merged) {
         paths.entry(pr.repo.to_lowercase()).or_default().extend(pr.files.iter().cloned());
     }
-    let empty = vec![];
+    paths
+}
+
+/// The board of Your open PRs: every open PR of yours, with no rule needed to show.
+/// Sorted: what waits on you, then ready, then waiting on reviewers, then drafts;
+/// inside a group, the most urgent first, then the newest activity.
+pub fn board(data: &Data, ctx: &Ctx) -> Vec<Card> {
+    let paths = file_paths(data);
     let mut seen: BTreeSet<(String, u64)> = BTreeSet::new();
-    let mut cards: Vec<(u32, Card)> = vec![];
-    for pr in data.open.iter().filter(|p| p.state == "OPEN" && ctx.mine(&p.author)) {
-        if !seen.insert((pr.repo.to_lowercase(), pr.number)) {
-            continue;
-        }
-        let rules = ctx.cfg.rules(&pr.repo);
-        let known = known_dirs(paths.get(&pr.repo.to_lowercase()).unwrap_or(&empty));
-        let mut detail = vec![];
-        let mut reasons = rules_mine(pr, ctx, &rules, &data.merged, &known, &mut detail);
-        reasons.sort_by_key(|r| std::cmp::Reverse(r.weight));
-        let failing: Vec<String> = pr.checks.iter().filter(|c| failed(c)).map(|c| c.name.clone()).collect();
-        let ci = if !failing.is_empty() {
-            "failing"
-        } else if pr.checks.iter().any(|c| c.conclusion == "PENDING" || c.conclusion.is_empty()) || pr.checks_state == "PENDING" {
-            "running"
-        } else if pr.checks.is_empty() && pr.checks_state.is_empty() {
-            "none"
-        } else {
-            "passing"
-        };
-        let latest = |state: &str| -> Vec<String> {
-            // Each reviewer's latest review decides.
-            let mut last: BTreeMap<String, (u64, String)> = BTreeMap::new();
-            for r in pr.reviews.iter().filter(|r| ctx.other(&r.author) && r.state != "COMMENTED") {
-                let e = last.entry(r.author.clone()).or_insert((0, String::new()));
-                if r.at >= e.0 {
-                    *e = (r.at, r.state.clone());
-                }
+    let mut cards: Vec<(u32, Card)> = data
+        .open
+        .iter()
+        .filter(|p| p.state == "OPEN" && ctx.mine(&p.author))
+        .filter(|p| seen.insert((p.repo.to_lowercase(), p.number)))
+        .map(|p| card(p, ctx, data, &paths))
+        .collect();
+    cards.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.quiet_days.cmp(&b.1.quiet_days)));
+    cards.into_iter().map(|(_, c)| c).collect()
+}
+
+/// A PR on your watch list (39.15): its repo and number, and when you added it.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Watch {
+    pub repo: String,
+    pub number: u64,
+    pub at: u64,
+}
+
+/// `owner/repo#123`, `owner/repo/pull/123` or a GitHub PR link, as `(owner/repo, 123)`.
+pub fn watch_of(text: &str) -> Option<(String, u64)> {
+    let t = text.trim().trim_start_matches("https://").trim_start_matches("http://").trim_start_matches("github.com/");
+    let (repo, n) = match t.split_once('#') {
+        Some((r, n)) => (r.trim_end_matches('/').to_owned(), n),
+        None => {
+            let mut p = t.split(['/', '?']);
+            let (o, r, kind, n) = (p.next()?, p.next()?, p.next()?, p.next()?);
+            if kind != "pull" {
+                return None;
             }
-            last.into_iter().filter(|(_, (_, s))| s == state).map(|(a, _)| a).collect()
-        };
-        let urgent = reasons.iter().any(|r| matches!(r.rule.as_str(), "changes_requested" | "open_threads" | "conflict" | "ci_failed" | "ci_flaky" | "label_wrong"));
-        let group = if pr.draft {
-            "draft"
-        } else if urgent {
-            "fix"
-        } else if reasons.iter().any(|r| r.rule == "ready") || pr.in_queue {
-            "ready"
-        } else {
-            "waiting"
-        };
-        let order = match group {
-            "fix" => 0,
-            "ready" => 1,
-            "waiting" => 2,
-            _ => 3,
-        };
-        let top = reasons.first().map(|r| r.weight).unwrap_or(0);
-        cards.push((
-            order * 1000 + (999 - top.min(999)),
-            Card {
-                repo: pr.repo.clone(),
-                number: pr.number,
-                title: pr.title.clone(),
-                url: pr.url.clone(),
-                group: group.into(),
-                draft: pr.draft,
-                size: pr.size,
-                age_days: ctx.days(pr.created),
-                quiet_days: ctx.days(last_event(pr, ctx).max(pr.updated)),
-                ci: ci.into(),
-                failing,
-                conflict: pr.mergeable == "CONFLICTING",
-                decision: pr.decision.clone(),
-                approved_by: latest("APPROVED"),
-                changes_by: latest("CHANGES_REQUESTED"),
-                requested: pr.requests.iter().map(|e| e.author.clone()).collect(),
-                open_threads: pr.threads.iter().filter(|t| !t.resolved && ctx.other(&t.last_author)).count(),
-                in_queue: pr.in_queue,
-                todo: reasons.iter().map(|r| r.line.clone()).collect(),
-                detail,
-            },
-        ));
-    }
+            (format!("{o}/{r}"), n)
+        }
+    };
+    let word = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+    let (o, r) = repo.split_once('/')?;
+    let n: u64 = n.trim().split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()?;
+    (word(o) && word(r) && n > 0).then(|| (format!("{o}/{r}"), n))
+}
+
+/// The cards of the watch list: what waits on you first, the finished ones last. A
+/// PR the last refresh did not get yet is left out.
+pub fn watch_cards(data: &Data, ctx: &Ctx, list: &[Watch]) -> Vec<Card> {
+    let paths = file_paths(data);
+    let mut cards: Vec<(u32, Card)> = list
+        .iter()
+        .filter_map(|w| data.watch.iter().chain(&data.open).find(|p| p.repo.eq_ignore_ascii_case(&w.repo) && p.number == w.number))
+        .map(|p| card(p, ctx, data, &paths))
+        .collect();
     cards.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.quiet_days.cmp(&b.1.quiet_days)));
     cards.into_iter().map(|(_, c)| c).collect()
 }
@@ -1794,6 +1863,43 @@ mod tests {
         let asked = b.iter().find(|c| c.number == 83).unwrap();
         assert_eq!((asked.changes_by.clone(), asked.approved_by.clone()), (vec!["ann".to_owned()], vec!["bob".to_owned()]), "each reviewer's latest review counts");
         assert!(b.iter().find(|c| c.number == 80).unwrap().todo.is_empty());
+    }
+
+    #[test]
+    fn a_watch_reads_links_and_short_names() {
+        for t in ["https://github.com/sigp/lighthouse/pull/10510", "github.com/sigp/lighthouse/pull/10510/files", "sigp/lighthouse#10510", " sigp/lighthouse/pull/10510?x=1 "] {
+            assert_eq!(watch_of(t), Some(("sigp/lighthouse".into(), 10510)), "{t}");
+        }
+        for t in ["10510", "sigp/lighthouse", "https://github.com/sigp/lighthouse/issues/5", "a b/c#1", "o/r#0", ""] {
+            assert_eq!(watch_of(t), None, "{t}");
+        }
+    }
+
+    /// The watch list: yours and others' PRs, what waits on you first, finished last,
+    /// and a PR not loaded yet left out.
+    #[test]
+    fn watched_prs_become_cards_in_order() {
+        let c = cfg();
+        let mut asked = pr(90, "bob");
+        asked.requests.push(Ev { author: "me".into(), at: NOW });
+        let quiet = pr(91, "ann");
+        let mut merged = pr(92, "ann");
+        merged.state = "MERGED".into();
+        let mut mine = pr(93, "me");
+        mine.mergeable = "CONFLICTING".into();
+        let mut approved = pr(94, "cat");
+        approved.decision = "APPROVED".into();
+        approved.reviews.push(Review { author: "me".into(), state: "APPROVED".into(), at: NOW });
+        let data = Data { watch: vec![asked, quiet, merged, approved], open: vec![mine], ..Data::default() };
+        let w = |n| Watch { repo: "o/r".into(), number: n, at: 0 };
+        let cards = watch_cards(&data, &ctx(&c), &[w(92), w(91), w(90), w(93), w(94), w(99)]);
+        let order: Vec<(u64, &str)> = cards.iter().map(|c| (c.number, c.group.as_str())).collect();
+        assert_eq!(order[..2].iter().map(|x| x.1).collect::<Vec<_>>(), ["fix", "fix"]);
+        assert_eq!(&order[2..], [(94, "ready"), (91, "waiting"), (92, "done")]);
+        assert!(cards.iter().find(|c| c.number == 90).unwrap().todo[0].contains("Review asked of you"));
+        assert!(cards.iter().find(|c| c.number == 93).unwrap().mine);
+        assert_eq!(cards.iter().find(|c| c.number == 94).unwrap().approved_by, ["me"], "your own review shows on another's PR");
+        assert!(!cards.iter().any(|c| c.number == 99));
     }
 
     /// A review you ask of another person is not news.
