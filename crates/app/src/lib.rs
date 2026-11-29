@@ -759,6 +759,14 @@ pub fn start() {
             .unwrap_or_default();
         std::env::set_var("PATH", switchboard_core::paths::with_tool_dirs(&path));
     }
+    // An iPhone app may write only in its Library, Documents and tmp, not in the
+    // top of its folder (the simulator allows it, a phone does not).
+    #[cfg(target_os = "ios")]
+    if std::env::var_os("SB_HOME").is_none() {
+        if let Some(h) = std::env::var_os("HOME") {
+            std::env::set_var("SB_HOME", std::path::Path::new(&h).join("Library/sb"));
+        }
+    }
     let paths = Paths::from_env();
     let _logs = init_logs(&paths);
     std::panic::set_hook(Box::new(
