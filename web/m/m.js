@@ -52,7 +52,11 @@
       clearTimeout(S.undoTimer);
       S.undoTimer = setTimeout(() => { S.undo = null; draw(); }, 5000);
     };
-    const fail = (e) => toast(String(e?.message || e));
+    // The link's own words are for the log: on the phone, say what it means.
+    const fail = (e) => {
+      const m = String(e?.message || e);
+      toast(/link to the server is down|not linked|broken pipe|connection (reset|refused)/i.test(m) ? "Offline. Try again when the link is back." : m);
+    };
 
     // ---------- data ----------
     async function loadPrs() {
@@ -742,7 +746,7 @@
       if (d.fixnote !== undefined) return fixSheet(r, s, nk);
       if (d.startfix !== undefined) return S.sheet?.start?.();
       if (d.wide !== undefined) { S.wide = !S.wide; draw(); return; }
-      if (d.asknote !== undefined) { const n = notesOf(r, s.id, s.take).find((x) => x.key === nk); S.sel = n?.line && n.file ? { path: n.file, side: n.side, start: n.line, line: n.line } : S.sel; return askSheet(r, s, n ? `About your note "${n.text}": ` : ""); }
+      if (d.asknote !== undefined) { const n = notesOf(r, s.id, s.take).find((x) => x.key === nk); S.sel = n?.line && n.file ? { path: n.file, side: n.side, start: n.line, line: n.line } : S.sel; return askSheet(r, s, n ? `About this note: “${n.text}” ` : ""); }
     });
 
     root.addEventListener("toggle", (e) => {
