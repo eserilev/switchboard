@@ -93,7 +93,7 @@ pub fn turns(jsonl: &str, seen: &[(String, u64)]) -> Vec<Turn> {
 
 /// The text of a prompt you typed: a user line whose content is text, not a tool
 /// result, and not a line that Claude Code adds itself.
-fn prompt_text(v: &Value) -> Option<String> {
+pub(crate) fn prompt_text(v: &Value) -> Option<String> {
     // Claude Code's own lines, a compact summary, and a sub-agent's lines.
     for flag in ["isMeta", "isCompactSummary", "isSidechain"] {
         if v.get(flag).and_then(Value::as_bool) == Some(true) {

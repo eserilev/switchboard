@@ -46,7 +46,7 @@ pub const CLASS: u8 = 3;
 pub const ARGS: u8 = 4;
 
 /// Commands that only read.
-pub const READ_CMDS: &[u8] = b"panes open_prs mail_list mail_agents connections repos layouts settings reviews review_prior \
+pub const READ_CMDS: &[u8] = b"panes open_prs pane_chat mail_list mail_agents connections repos layouts settings reviews review_prior \
 review_chat review_view review_diff review_file_rows review_context review_files \
 review_file_diff review_drafts_text review_post_preview tasks task_history today \
 today_job today_repo_check review_step_note";

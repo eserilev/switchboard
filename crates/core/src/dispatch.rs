@@ -120,6 +120,7 @@ commands! {
     permit_answer(permit: String, allow: bool) -> () => |h| h.permit_answer(&permit, allow);
     pane_say(id: String, text: String) -> () => |h| h.pane_say(&id, &text);
     open_prs() -> Value => |h| h.open_prs();
+    pane_chat(id: String) -> Value => |h| h.pane_chat(&id);
     trust_answer(id: String, yes: bool) -> () => |h| h.trust(&id, yes);
     connections() -> Value => |h| Ok(json!(h.connection_view()));
     connection_set(name: String) -> () => |h| h.connection_set(&name);

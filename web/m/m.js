@@ -43,7 +43,7 @@
     return mounted;
   }
   function mountOne(root, api) {
-    const S = { tab: "agents", prs: null, find: "", repo: "", theme: theme(), reviews: [], panes: [], view: null, diff: new Map(), sel: null, sheet: null, undo: null, hub: api.hub || { name: "hub", linked: true }, open: new Set() };
+    const S = { tab: "agents", chat: new Map(), drafts: {}, prs: null, find: "", repo: "", theme: theme(), reviews: [], panes: [], view: null, diff: new Map(), sel: null, sheet: null, undo: null, hub: api.hub || { name: "hub", linked: true }, open: new Set() };
     root.classList.add("m");
     const call = (cmd, args) => api.call(cmd, args || {});
     const toast = (text, undo) => {
@@ -393,27 +393,107 @@
       ? `<article class="permit">${head}<div class="t1">It asks you a question</div><div class="t2">Answer it in its pane on the computer: a phone can't pick an answer yet.</div></article>`
       : `<article class="permit">${head}<div class="t1">It wants to run</div><pre>${esc(p.permit.summary)}</pre><div class="row2"><button type="button" class="m-btn" data-permit="${esc(p.permit.id)}" data-allow="0">Deny</button><button type="button" class="m-btn gold" data-permit="${esc(p.permit.id)}" data-allow="1">Allow</button></div></article>`;
     const plain = (s) => String(s).replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, "").replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
+    // Markdown for Claude's messages: code blocks, headings, lists, paragraphs, and
+    // inline code and bold. Everything is escaped first; only these tags come back.
+    function mdx(src) {
+      const out = [];
+      const parts = String(src ?? "").split(/^```[^\n]*\n?/m);
+      parts.forEach((part, k) => {
+        if (k % 2) { out.push(`<pre class="m-block"><code>${esc(part.replace(/\n$/, ""))}</code></pre>`); return; }
+        let list = null;
+        const flush = () => { if (list) { out.push(`<${list.tag}>${list.items.map((x) => `<li>${mdi(x)}</li>`).join("")}</${list.tag}>`); list = null; } };
+        let para = [];
+        const endPara = () => { if (para.length) { out.push(`<p>${para.map(mdi).join("<br>")}</p>`); para = []; } };
+        for (const line of part.split("\n")) {
+          const ul = /^\s*[-*•]\s+(.*)$/.exec(line);
+          const ol = /^\s*\d+[.)]\s+(.*)$/.exec(line);
+          const h = /^\s*#{1,6}\s+(.*)$/.exec(line);
+          if (ul || ol) {
+            endPara();
+            const tag = ul ? "ul" : "ol";
+            if (list && list.tag !== tag) flush();
+            (list ||= { tag, items: [] }).items.push((ul || ol)[1]);
+          } else if (h) { endPara(); flush(); out.push(`<p class="m-h">${mdi(h[1])}</p>`); }
+          else if (!line.trim()) { endPara(); flush(); }
+          else { flush(); para.push(line); }
+        }
+        endPara();
+        flush();
+      });
+      return out.join("");
+    }
+    // The conversation: your messages in bubbles, Claude's as text, each tool as one
+    // small row that opens on a tap. A permit or a question sits at the end, in the stream.
+    function stream(p) {
+      const c = S.chat.get(p.id);
+      if (!c) return `<div class="m-empty">Loading the conversation…</div>`;
+      if (!c.session) {
+        const lines = screenLines(p.tail);
+        return `<div class="t2" style="padding:4px 2px 8px">No conversation file yet. Its last lines:</div><pre class="m-screen">${lines.length ? esc(lines.join("\n")) : "Nothing yet."}</pre>`;
+      }
+      const rows = c.items.map((x) => {
+        if (x.kind === "you") return `<div class="m-msg you"><div class="m-bub">${mdi(x.text).replace(/\n/g, "<br>")}</div></div>`;
+        if (x.kind === "claude") return `<div class="m-msg claude">${mdx(x.text)}</div>`;
+        const st = x.output === null || x.output === undefined ? "run" : x.error ? "err" : "ok";
+        return `<details class="m-tool ${st}"><summary><span class="m-ti" aria-hidden="true">${st === "err" ? "✕" : st === "run" ? "•" : "✓"}</span><span class="m-tl">${esc(x.label)}</span></summary>${x.input ? `<pre class="m-block"><code>${esc(x.input)}</code></pre>` : ""}${x.output ? `<pre class="m-block out"><code>${esc(x.output)}</code></pre>` : ""}</details>`;
+      }).join("");
+      const more = c.more ? `<div class="t2 m-older">${c.more} older message${c.more > 1 ? "s" : ""} on the computer</div>` : "";
+      const tail = p.permit ? permitCard(p, "") : p.lamp === "working" ? `<div class="m-working" aria-live="polite"><span></span><span></span><span></span> Working</div>` : "";
+      return more + (rows || `<div class="m-empty">No messages yet.</div>`) + tail;
+    }
     function agentScreen(p) {
       const waits = ["idle", "turn", "error", "limit"].includes(p.lamp) && !p.permit;
-      const lines = screenLines(p.tail);
-      const permit = p.permit ? permitCard(p, "") : "";
-      const state = p.permit ? "waits for a permit" : { turn: "your turn", idle: "waits for you", working: "working", ended: "ended", needs: "needs you" }[p.lamp] || p.lamp;
-      return hubBar(`<span class="t2" style="font-weight:600">${esc(p.id)} · ${esc(p.repo)}</span>`, "agents")
-        + `<div class="body" style="padding:0 16px 16px"><h1 style="font-size:21px">${esc(p.title || p.repo)}</h1><div class="t2"><span class="st-${esc(p.lamp)}">${esc(state)}</span>${p.branch ? ` · ${esc(p.branch)}` : ""}</div>${permit}
-          <h2 style="margin:14px 0 6px">Its screen</h2><pre class="m-screen" aria-label="The agent's last lines">${lines.length ? esc(lines.join("\n")) : "Nothing yet."}</pre></div>
-          <div class="bar" style="flex-direction:column"><textarea data-say ${waits ? "" : "disabled"} aria-label="Your message to the agent" placeholder="${waits ? "Your message. It goes in with Enter." : "You can send when it waits for you."}" rows="2"></textarea>
-          <div style="display:flex;gap:8px"><button type="button" class="m-btn" data-sayenter ${waits ? "" : "disabled"} title="Press Enter in its prompt: sends a task that waits there">Send what waits</button><button type="button" class="m-btn gold" data-saysend disabled>Send</button></div></div>`;
+      if (!S.chat.has(p.id)) loadChat(p.id);
+      const state = p.permit ? "waits for you" : { turn: "your turn", idle: "waits for you", working: "working", ended: "ended", needs: "needs you", error: "error", limit: "at its limit" }[p.lamp] || p.lamp;
+      const draft = S.drafts[p.id] || "";
+      return `<div class="top m-chathead"><button type="button" class="back" data-go="agents" aria-label="Back">${svg("back")}</button><div class="m-who"><span class="t1">${esc(p.title || p.repo)}</span><span class="t2"><span class="dot st-${esc(p.lamp)}"></span>${esc(state)} · ${esc(p.branch || p.repo)}</span></div></div>
+        <div class="body m-stream" data-stream>${stream(p)}</div>
+        <div class="m-composer">${waits && p.lamp === "idle" ? `<button type="button" class="m-enter" data-sayenter>Send the task in its prompt</button>` : ""}
+          <div class="m-field"><textarea data-say rows="1" ${waits ? "" : "disabled"} aria-label="Your message to the agent" placeholder="${waits ? `Message ${esc(p.title || p.repo)}` : "You can write when it waits for you"}">${esc(draft)}</textarea>
+          <button type="button" class="m-send" data-saysend aria-label="Send" ${waits && draft.trim() ? "" : "disabled"}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div></div>`;
     }
+    // The conversation comes from the agent's session file, every 3 s while it shows.
+    async function loadChat(id) {
+      if (S.chatBusy) return;
+      S.chatBusy = true;
+      let c;
+      try { c = await call("pane_chat", { id }); } catch (e) { c = { session: false, items: [], more: 0, error: String(e) }; }
+      S.chatBusy = false;
+      const old = S.chat.get(id);
+      S.chat.set(id, c);
+      if (S.view?.kind !== "agent" || S.view.id !== id) return;
+      if (old && JSON.stringify(old) === JSON.stringify(c)) return;
+      paintStream(!old);
+    }
+    // Only the stream changes: the field keeps its text, its focus and the keyboard.
+    function paintStream(first) {
+      const el = root.querySelector("[data-stream]");
+      const p = S.panes.find((x) => x.id === S.view?.id);
+      if (!el || !p) return draw();
+      const bottom = first || el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+      const open = new Set([...el.querySelectorAll("details[open] .m-tl")].map((x) => x.textContent));
+      el.innerHTML = stream(p);
+      el.querySelectorAll("details .m-tl").forEach((x) => { if (open.has(x.textContent)) x.closest("details").open = true; });
+      if (bottom) el.scrollTop = el.scrollHeight;
+    }
+    setInterval(() => { if (S.view?.kind === "agent" && !document.hidden) loadChat(S.view.id); }, 3000);
     async function say(p, text) {
       try {
         await call("pane_say", { id: p.id, text });
         haptic();
+        S.drafts[p.id] = "";
         const ta = root.querySelector("[data-say]");
-        if (ta) ta.value = "";
-        toast(text ? "Sent." : "Pressed Enter.");
-        setTimeout(loadPanes, 800);
+        if (ta) { ta.value = ""; grow(ta); }
+        const b = root.querySelector("[data-saysend]");
+        if (b) b.disabled = true;
+        // Your message shows at once; the file catches up.
+        const c = S.chat.get(p.id);
+        if (text && c?.session) { c.items.push({ kind: "you", text, at: Math.floor(Date.now() / 1000) }); paintStream(true); }
+        setTimeout(() => { loadPanes(); loadChat(p.id); }, 900);
       } catch (e) { fail(e); }
     }
+    // The field grows with its text, up to about five lines.
+    const grow = (ta) => { ta.style.height = "auto"; ta.style.height = `${Math.min(ta.scrollHeight, 132)}px`; };
 
     // ---------- You (42.6) ----------
     function youScreen() {
@@ -436,6 +516,8 @@
       if (S.sheet?.paint) S.sheet.paint();
       const y = root.querySelector(".body")?.scrollTop || 0;
       const typed = root.querySelector(".sheet textarea")?.value;
+      // Read before the swap: removing the focused field fires focusout.
+      const refocus = sayFocus;
       root.dataset.view = S.view?.kind || S.tab;
       root.dataset.theme = S.theme;
       root.classList.toggle("wide", !!S.wide && S.view?.kind === "step");
@@ -446,7 +528,16 @@
       if (b) b.scrollTop = y;
       const ta = root.querySelector(".sheet textarea");
       if (ta && typed !== undefined) ta.value = typed;
+      const say = root.querySelector("[data-say]");
+      if (say) {
+        grow(say);
+        if (refocus) { say.focus(); say.setSelectionRange(say.value.length, say.value.length); }
+      }
+      if (S.view?.kind === "agent" && !y) root.querySelector("[data-stream]")?.scrollTo(0, 1e9);
     }
+    let sayFocus = false;
+    root.addEventListener("focusin", (e) => { if (e.target.matches?.("[data-say]")) sayFocus = true; });
+    root.addEventListener("focusout", (e) => { if (e.target.matches?.("[data-say]")) sayFocus = false; });
     const haptic = () => { try { navigator.vibrate?.(10); } catch (_) {} };
     const cur = () => {
       const r = S.view && review(S.view.id);
@@ -475,7 +566,7 @@
       if (d.finish !== undefined && r) return finishSheet(r);
       if (d.event && S.sheet?.kind === "finish") { S.sheet.event = d.event; draw(); return; }
       if (d.send !== undefined && S.sheet?.send) return S.sheet.send();
-      if (d.agent) { S.view = { kind: "agent", id: d.agent }; S.tab = "agents"; draw(); return; }
+      if (d.agent) { S.view = { kind: "agent", id: d.agent }; S.tab = "agents"; S.chat.delete(d.agent); draw(); return; }
       if (d.saysend !== undefined || d.sayenter !== undefined) {
         const p = S.panes.find((x) => x.id === S.view?.id);
         const text = d.saysend !== undefined ? root.querySelector("[data-say]")?.value.trim() || "" : "";
@@ -527,8 +618,10 @@
         f?.setSelectionRange(at, at);
       }
       if (e.target.matches("[data-say]")) {
+        if (S.view?.kind === "agent") S.drafts[S.view.id] = e.target.value;
         const b = root.querySelector("[data-saysend]");
         if (b) b.disabled = !e.target.value.trim();
+        grow(e.target);
       }
     });
 
@@ -574,7 +667,16 @@
       draw();
     });
     api.listen?.("review_closed", (e) => { const id = e.payload ?? e; S.reviews = S.reviews.filter((r) => r.id !== (id.id || id)); draw(); });
-    api.listen?.("panes", (e) => { const v = e.payload ?? e; if (Array.isArray(v)) { S.panes = v; draw(); } else loadPanes(); });
+    api.listen?.("panes", (e) => {
+      const v = e.payload ?? e;
+      if (!Array.isArray(v)) return loadPanes();
+      S.panes = v;
+      // A full draw keeps the field: its text is in S.drafts, and draw gives the focus back.
+      const el = root.querySelector("[data-stream]");
+      const bottom = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+      draw();
+      if (S.view?.kind === "agent" && bottom) root.querySelector("[data-stream]")?.scrollTo(0, 1e9);
+    });
 
     // A link opens a screen: #agents, #reviews, #prs, #you, #review/<id> (the overview)
     // or #review/<id>/<step number from 1>. Notices and tests use it.

@@ -159,3 +159,51 @@ body.sbm-on > *:not(.m):not(:has(.m)) { display: none !important; }
 .m .m-find { display: flex; gap: 8px; padding: 0 6px 10px; }
 .m .m-find input { flex: 1; min-width: 0; min-height: 44px; border-radius: 10px; border: 1px solid var(--line2); background: var(--bg2); color: var(--fg); font: 16px var(--sans); padding: 0 12px; }
 .m .bar textarea:disabled { opacity: .5; }
+
+/* The agent's screen as a chat, like the Claude app (42.5). */
+.m[data-view="agent"] .tabs { display: none; }
+.m .m-chathead { border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.m .m-who { display: flex; flex-direction: column; min-width: 0; }
+.m .m-who .t1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m .m-who .dot { display: inline-block; width: 7px; height: 7px; margin-right: 5px; vertical-align: 1px; background: var(--dim2); }
+.m .m-who .dot.st-working { background: var(--blue); }
+.m .m-who .dot.st-turn, .m .m-who .dot.st-idle { background: var(--green); }
+.m .m-who .dot.st-needs { background: var(--gold); }
+.m .m-stream { padding: 12px 16px 16px; display: flex; flex-direction: column; gap: 10px; }
+.m .m-msg { font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
+.m .m-msg p { margin: 0 0 10px; }
+.m .m-msg p:last-child { margin-bottom: 0; }
+.m .m-msg ul, .m .m-msg ol { margin: 0 0 10px; padding-left: 22px; }
+.m .m-msg li { margin: 2px 0; }
+.m .m-msg .m-h { font-weight: 700; }
+.m .m-msg code { background: var(--bg3); border-radius: 5px; padding: 1px 5px; font-size: 14px; }
+.m .m-msg.you { align-self: flex-end; max-width: 85%; }
+.m .m-bub { background: var(--bg3); border-radius: 18px 18px 4px 18px; padding: 9px 14px; }
+.m .m-msg.claude { color: var(--fg); }
+.m .m-block { margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--bg2); border: 1px solid var(--line); overflow-x: auto; -webkit-overflow-scrolling: touch; font: 13px/1.5 var(--mono); }
+.m .m-block code { background: none; padding: 0; font-size: inherit; white-space: pre; }
+.m .m-block.out { color: var(--dim); max-height: 260px; overflow-y: auto; }
+.m .m-tool { font-size: 14px; color: var(--dim); }
+.m .m-tool summary { list-style: none; display: flex; gap: 8px; align-items: center; min-height: 32px; cursor: pointer; }
+.m .m-tool summary::-webkit-details-marker { display: none; }
+.m .m-tl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m .m-ti { width: 16px; text-align: center; font-weight: 700; flex: none; }
+.m .m-tool.ok .m-ti { color: var(--green); }
+.m .m-tool.err .m-ti { color: #e48aa0; }
+.m .m-tool[open] summary { color: var(--fg2); }
+.m .m-tool[open] .m-block { margin-top: 4px; }
+.m .m-older { text-align: center; padding: 2px 0 6px; }
+.m .m-working { color: var(--dim); font-size: 14px; display: flex; align-items: center; gap: 4px; }
+.m .m-working span { width: 6px; height: 6px; border-radius: 50%; background: var(--dim); animation: m-pulse 1.2s infinite; }
+.m .m-working span:nth-child(2) { animation-delay: .2s; }
+.m .m-working span:nth-child(3) { animation-delay: .4s; margin-right: 4px; }
+@keyframes m-pulse { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .m .m-working span { animation: none; } }
+.m .m-composer { padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--bg); display: flex; flex-direction: column; gap: 6px; }
+.m .m-field { display: flex; align-items: flex-end; gap: 6px; border: 1px solid var(--line2); border-radius: 22px; background: var(--bg2); padding: 5px 5px 5px 14px; }
+.m .m-field textarea { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--fg); font: 16px/1.4 var(--sans); padding: 6px 0; resize: none; max-height: 132px; }
+.m .m-field textarea:disabled { opacity: .55; }
+.m .m-send { flex: none; width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--gold); color: var(--gold-ink); display: flex; align-items: center; justify-content: center; }
+.m .m-send:disabled { background: var(--line2); color: var(--dim); }
+.m .m-enter { align-self: flex-start; border: 1px solid var(--line2); border-radius: 14px; background: transparent; color: var(--fg2); font: 600 13px var(--sans); padding: 5px 12px; min-height: 32px; }
+.m .m-stream .permit { margin: 4px 0 0; }

@@ -3534,7 +3534,7 @@ The phone dropped this tab (42.2). The design below stays for a later return.
 - A list of the hub's agents: title, repo and branch, state. **Needs you** first, with what it needs.
 - **A permit** shows the tool and what it wants to do, in plain words, with **Allow** and **Deny**. Same rules as 25. Permits and messages are the `act` class (41.7): one tap each.
 - **A message** to the agent: a box at the bottom of its screen. `pane_say(id, text)` types it in as one paste with Enter, only while the agent waits for you (idle, your turn, an error or a limit) and has no permit; else it is refused. No text: only Enter, which sends a task that waits in the prompt (Fix it). It is the `act` class: a phone has no terminal.
-- **The agent's screen:** a read-only view of its last lines. Typing into it needs the `terminal` scope (41.7), off by default; then a full terminal opens, landscape first.
+- **The agent's screen is a chat,** like the Claude app: `pane_chat(id)` (the `read` class) reads the end of the agent's session file (at most 2 MB) and gives your prompts, Claude's text and one row per tool ("Read store/lib.rs", "Run the tests"), the newest 80 with a count of the rest. Your messages are bubbles on the right; Claude's text is markdown with code blocks that scroll sideways; a tool row opens on a tap to its input and output. A permit or a question is a card at the end of the stream. A fixed composer at the bottom: a rounded field that grows to five lines and a round send button inside it. It loads every 3 s while it shows, and a new message keeps your text and the keyboard. With no session file yet, the pane's last lines show, with no terminal frame. A full terminal needs the `terminal` scope (41.7), off by default.
 
 ### 42.6 You
 

@@ -38,12 +38,22 @@
     { id: "p9", kind: "claude", repo: "lighthouse", branch: "fix", title: "#10566 fix", lamp: "turn", permit: null, summary: "Done.", tail: ["\x1b[32mtest result: ok\x1b[0m. 48 passed", "<b>Done.</b>", "", "─".repeat(120), "❯ ", "│ > │", "─".repeat(120), "  ⏵⏵ auto mode on (shift+tab to cycle)", "  ? for shortcuts"] },
     { id: "p3", kind: "nvim", repo: "x", lamp: "none" },
   ];
+  let chatFile = true;
+  const chat = [
+    { kind: "you", text: "Fix the failing test", at: 1 },
+    { kind: "claude", text: "I'll look at it.\n\n```rust\nfn a_very_long_function_name_that_runs_past_the_edge_of_a_phone_screen(x: u64) -> u64 { x }\n```\n\n- one\n- **two**", at: 2 },
+    { kind: "tool", id: "t1", name: "Read", label: "Read store/lib.rs", input: "/x/store/lib.rs", output: "line 1", error: false, at: 3 },
+    { kind: "tool", id: "t2", name: "Bash", label: "Run the tests", input: "cargo test", output: "1 failed", error: true, at: 4 },
+    { kind: "tool", id: "t3", name: "Edit", label: "Edited store/lib.rs", input: "/x/store/lib.rs", output: null, error: false, at: 5 },
+    { kind: "claude", text: "<img src=x onerror=window.__x=2> Done.", at: 6 },
+  ];
   const answers = {
     open_prs: () => prs, reviews: () => [R, { ...R, id: "r2", kind: "local" }], panes: () => panes,
     review_diff: () => ({ head: "abc", sections: [{ path: "src/a.rs", rows, ranges: [] }] }),
     review_ask: () => "t1", review_post_preview: () => ({ login: "me", token: "tok", newer: null, plan: {} }), review_post: () => "https://github.com/x",
     review_open: () => "r1",
     review_work: () => ({ pane: "p9", branch: "redb-fixes", push: "me", reused: false, note: null }),
+    pane_chat: (a) => (a.id === "p9" && chatFile ? { session: true, more: 3, items: chat } : { session: false, items: [], more: 0 }),
   };
   const api = {
     call: async (cmd, args) => { calls.push([cmd, args]); const f = answers[cmd]; return f ? JSON.parse(JSON.stringify(f(args))) : null; },
@@ -160,18 +170,60 @@
   await tap("[data-startfix]");
   await wait(40);
   const w = called("review_work").at(-1)?.[1];
-  check("Start agent starts the work with that task and shows the agent", w?.id === "r1" && w.task.includes(note.text) && $(".top").textContent.includes("p9") && $(".undo").textContent.includes("redb-fixes"));
-  check("the agent's screen drops Claude Code's frame: rules, the prompt box and the footer", !/[─━]{3}/.test($(".m-screen").textContent) && !$(".m-screen").textContent.includes("❯") && !$(".m-screen").textContent.includes("auto mode") && !$(".m-screen").textContent.includes("for shortcuts"), $(".m-screen").textContent);
-  check("the agent's screen shows its last lines as text, with no colour codes or markup", $(".m-screen").textContent.includes("test result: ok. 48 passed") && !$(".m-screen").textContent.includes("\x1b") && !$(".m-screen b") && $(".m-screen").textContent.includes("<b>Done.</b>"));
-  await tap("[data-sayenter]");
-  check("Send what waits presses Enter only", called("pane_say").at(-1)?.[1].id === "p9" && called("pane_say").at(-1)[1].text === "");
+  check("Start agent starts the work with that task and shows the agent", w?.id === "r1" && w.task.includes(note.text) && $(".m-who")?.textContent.includes("#10566 fix") && $(".undo").textContent.includes("redb-fixes"));
+  await wait(60);
+  // The agent's screen is a chat, like the Claude app (42.5).
+  check("the agent's screen is a chat from its session file", called("pane_chat").at(-1)?.[1].id === "p9" && $$(".m-msg").length === 3 && !$(".m-screen"));
+  check("your message is a bubble on the right", (() => { const y = $(".m-msg.you"); return y && y.querySelector(".m-bub") && y.getBoundingClientRect().right > window.innerWidth - 30 && y.getBoundingClientRect().left > 40; })());
+  check("Claude's text is markdown: a list, bold, and a code block that scrolls sideways", (() => { const c = $$(".m-msg.claude")[0]; const b = c.querySelector(".m-block"); return c.querySelectorAll("li").length === 2 && c.querySelector("li b") && b && getComputedStyle(b).overflowX === "auto" && b.scrollWidth > b.clientWidth; })());
+  check("the page never scrolls sideways", document.documentElement.scrollWidth <= window.innerWidth && $(".m-stream").scrollWidth <= $(".m-stream").clientWidth + 1);
+  check("each tool is one small closed row with what it did", $$(".m-tool").length === 3 && $$(".m-tool").every((d) => !d.open) && $$(".m-tool .m-tl").map((x) => x.textContent).join("|") === "Read store/lib.rs|Run the tests|Edited store/lib.rs");
+  check("a failed tool and a running one show as such", $$(".m-tool")[1].classList.contains("err") && $$(".m-tool")[2].classList.contains("run"));
+  $$(".m-tool summary")[1].click();
+  await wait(20);
+  check("a tap opens a tool row: its command and its output", $$(".m-tool")[1].open && $$(".m-tool")[1].textContent.includes("cargo test") && $$(".m-tool")[1].textContent.includes("1 failed"));
+  check("older messages are counted", $(".m-older")?.textContent.includes("3 older messages"));
+  check("text from the agent is never markup", !$(".m-stream img") && window.__x === undefined && $$(".m-msg.claude")[1].textContent.includes("<img"));
+  check("no terminal frame on the chat", !/[─━]{3}/.test($(".m-stream").textContent) && !$(".m-stream").textContent.includes("❯") && !$(".m-stream").textContent.includes("auto mode"));
+  check("the composer is a rounded field with a round send arrow inside", (() => { const f = $(".m-field"); const b = $(".m-send"); return f && f.contains(b) && parseFloat(getComputedStyle(f).borderRadius) >= 18 && Math.round(b.getBoundingClientRect().width) === 34 && getComputedStyle(b).borderRadius === "50%"; })());
+  check("no tab bar on the chat", getComputedStyle($(".tabs") || document.body).display === "none" || !$(".tabs"));
   check("Send waits for text", $("[data-saysend]").disabled);
-  $("[data-say]").value = "Also run clippy.";
+  $("[data-say]").focus();
+  $("[data-say]").value = "Also run clippy.\nAnd fmt.\n3\n4\n5\n6\n7\n8";
   $("[data-say]").dispatchEvent(new Event("input", { bubbles: true }));
   check("text in the box wakes Send", !$("[data-saysend]").disabled);
+  check("the field grows, to about five lines", (() => { const h = $("[data-say]").getBoundingClientRect().height; return h > 60 && h <= 134; })(), $("[data-say]").getBoundingClientRect().height);
+  emit("panes", panes);
+  await wait(20);
+  check("an update keeps your text and the keyboard", $("[data-say]").value.startsWith("Also run clippy.") && document.activeElement === $("[data-say]"));
+  $("[data-say]").value = "Also run clippy.";
+  $("[data-say]").dispatchEvent(new Event("input", { bubbles: true }));
   await tap("[data-saysend]");
-  check("Send sends your message to the agent", called("pane_say").at(-1)?.[1].text === "Also run clippy.");
+  check("Send sends your message to the agent and clears the field", called("pane_say").at(-1)?.[1].text === "Also run clippy." && called("pane_say").at(-1)[1].id === "p9" && $("[data-say]").value === "" && $$(".m-msg.you").at(-1).textContent === "Also run clippy.");
+  const p9 = panes.find((x) => x.id === "p9");
+  p9.lamp = "idle";
+  emit("panes", panes);
+  await wait(20);
+  check("a new agent offers to send the task in its prompt", !!$("[data-sayenter]"));
+  await tap("[data-sayenter]");
+  check("that presses Enter only", called("pane_say").at(-1)?.[1].text === "");
+  p9.lamp = "needs";
+  p9.permit = { id: "p9-1", summary: "Bash: rm -rf target" };
+  emit("panes", panes);
+  await wait(20);
+  check("a permit is a card at the end of the stream, with its buttons", $(".m-stream .permit:last-child pre")?.textContent === "Bash: rm -rf target" && !!$('.m-stream [data-permit="p9-1"][data-allow="1"]') && $("[data-say]").disabled);
+  p9.lamp = "turn";
+  p9.permit = null;
+  emit("panes", panes);
+  chatFile = false;
+  ui.state.chat.delete("p9");
   await tap('[data-go="agents"]');
+  await tap('[data-agent="p9"]');
+  await wait(40);
+  check("with no session file, the last lines show, with no frame", !!$(".m-screen") && $(".m-screen").textContent.includes("test result: ok. 48 passed") && !/[─━]{3}/.test($(".m-screen").textContent) && !$(".m-screen").textContent.includes("❯") && !$(".m-screen").textContent.includes("for shortcuts"));
+  chatFile = true;
+  await tap('[data-go="agents"]');
+  location.hash = "#review/r1/2";  await tap('[data-go="agents"]');
   location.hash = "#review/r1/2";
   await wait(60);
 
@@ -264,6 +316,7 @@
       const word = `w${k} ok`;
       panes.find((x) => x.id === "p9").tail = [junk, `│ ${word} │`, junk];
       ui.state.view = { kind: "agent", id: "p9" };
+      ui.state.chat.set("p9", { session: false, items: [], more: 0 });
       emit("panes", panes);
       const txt = $(".m-screen")?.textContent || "";
       if (/[─━═]/.test(txt) || !txt.includes(word)) bad = [junk, txt];

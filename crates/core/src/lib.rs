@@ -29,6 +29,7 @@ pub mod memory;
 pub mod mentions;
 pub mod nvim;
 pub mod open_prs;
+pub mod transcript;
 pub mod pairing;
 pub mod paths;
 pub mod phone;

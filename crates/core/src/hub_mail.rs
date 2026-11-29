@@ -258,6 +258,37 @@ impl Hub {
         }
     }
 
+    /// `pane_chat` (SPEC 42.5): a Claude agent's conversation as messages, from the
+    /// end of its session file. `session` is false when the pane has no session file
+    /// yet: the phone then shows the pane's last lines.
+    pub fn pane_chat(&self, id: &str) -> Res<Value> {
+        let (session, tree, connection) = {
+            let panes = self.panes.lock().unwrap();
+            let p = panes.iter().find(|p| p.row.id == id).ok_or(format!("no pane {id}"))?;
+            if p.row.kind != "claude" {
+                return Err("Only a Claude agent has a conversation.".into());
+            }
+            (p.row.session.clone(), p.row.tree.clone(), p.row.connection.clone())
+        };
+        let Some(session) = session.filter(|s| crate::handover::session_ok(s)) else {
+            return Ok(json!({ "session": false, "items": [], "more": 0 }));
+        };
+        let claude = self.claude_dir(connection.as_deref());
+        let near = crate::handover::project_dir(&claude, std::path::Path::new(&tree)).join(format!("{session}.jsonl"));
+        // A session that started in another folder (a resume, a handover): look in every project.
+        let file = if near.is_file() {
+            Some(near)
+        } else {
+            std::fs::read_dir(claude.join("projects")).ok().into_iter().flatten().flatten().map(|d| d.path().join(format!("{session}.jsonl"))).find(|p| p.is_file())
+        };
+        let Some(file) = file else {
+            return Ok(json!({ "session": false, "items": [], "more": 0 }));
+        };
+        let text = crate::transcript::tail(&file).map_err(|e| e.to_string())?;
+        let (items, more) = crate::transcript::items(&text);
+        Ok(json!({ "session": true, "items": items, "more": more }))
+    }
+
     /// `open_prs` (SPEC 42.2): the open PRs of the repos you follow, newest first,
     /// each with its open review. The repos are Today's `only` and its jobs' repos.
     pub fn open_prs(&self) -> Res<Value> {
