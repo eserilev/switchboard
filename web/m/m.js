@@ -43,7 +43,7 @@
     return mounted;
   }
   function mountOne(root, api) {
-    const S = { tab: "agents", chat: new Map(), drafts: {}, prs: null, find: "", repo: "", theme: theme(), reviews: [], panes: [], view: null, diff: new Map(), sel: null, sheet: null, undo: null, hub: api.hub || { name: "hub", linked: true }, open: new Set() };
+    const S = { tab: "agents", chat: new Map(), drafts: {}, pend: {}, prs: null, find: "", repo: "", theme: theme(), reviews: [], panes: [], view: null, diff: new Map(), sel: null, sheet: null, undo: null, hub: api.hub || { name: "hub", linked: true }, open: new Set() };
     root.classList.add("m");
     const call = (cmd, args) => api.call(cmd, args || {});
     const toast = (text, undo) => {
@@ -64,7 +64,7 @@
       draw();
     }
     async function loadPanes() {
-      try { S.panes = await call("panes"); } catch (e) { fail(e); }
+      try { S.panes = await call("panes"); pump(); } catch (e) { fail(e); }
       draw();
     }
     const review = (id) => S.reviews.find((r) => r.id === id);
@@ -85,11 +85,23 @@
     }
 
     // ---------- the frame ----------
+    // The hub's name, short: an address loses its port.
+    const hubName = (h) => String(h.name || "hub").replace(/:\d+$/, "");
     function hubBar(title, back) {
       const h = S.hub;
+      // On a screen with Back, the dot alone: the title needs the room.
+      const label = !h.linked ? "Offline" : back ? "" : hubName(h);
       return `<div class="top">${back ? `<button type="button" class="back" data-go="${esc(back)}" aria-label="Back">${svg("back")}</button>` : ""}${title}
-        <span class="hub" aria-label="${esc(h.linked ? `Linked to ${h.name}` : `Not linked to ${h.name}`)}"><span class="dot${h.linked ? " on" : ""}"></span>${esc(h.name)}${h.linked ? "" : esc(h.seen ? ` · last seen ${h.seen}` : " · not linked")}</span></div>`;
+        <span class="hub" aria-label="${esc(h.linked ? `Linked to ${hubName(h)}` : `Not linked to ${hubName(h)}`)}"><span class="dot${h.linked ? " on" : ""}"></span>${label ? `<span class="m-hubname">${esc(label)}</span>` : ""}</span></div>${offline()}`;
     }
+    // A strip under the top bar while the link is down. What shows is from before.
+    function offline() {
+      const h = S.hub;
+      if (h.linked) return "";
+      return `<div class="m-offline" role="status"><span>Can't reach ${esc(hubName(h))}${h.seen ? `. Last seen ${esc(h.seen)}` : ""}. Trying again…</span>${api.reconnect ? `<button type="button" class="m-btn sm" data-reconnect>Try now</button>` : ""}</div>`;
+    }
+    const STATE = { turn: "Your turn", idle: "Idle", working: "Working", ended: "Ended", needs: "Needs you", error: "Error", limit: "Usage limit" };
+    const stateOf = (p) => (p.permit ? "Needs you" : STATE[p.lamp] || p.lamp || "");
     function tabs() {
       const needs = S.panes.filter((p) => p.permit || p.lamp === "needs").length;
       const t = (k, label, badge) => `<button type="button" data-tab="${k}"${S.tab === k ? ' aria-current="page"' : ""}>${svg(k)}${label}${badge ? `<span class="m-badge">${badge}</span>` : ""}</button>`;
@@ -101,7 +113,7 @@
       const m = Math.max(0, Math.round((Date.now() / 1000 - s) / 60));
       return !s ? "" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
     };
-    const DECISION = { APPROVED: "approved", CHANGES_REQUESTED: "changes asked", REVIEW_REQUIRED: "needs review" };
+    const DECISION = { APPROVED: ["Approved", "m-st-ok"], CHANGES_REQUESTED: ["Needs changes", "m-st-chg"], REVIEW_REQUIRED: ["Needs review", ""] };
     // A repo's short name, or owner/name when another repo of the list has the same name.
     function repoLabel(repo, all) {
       const name = repo.split("/").pop();
@@ -115,18 +127,23 @@
     function prsScreen() {
       const v = S.prs;
       if (!v) return hubBar("<h1>PRs</h1>") + `<div class="body"><div class="m-empty">Loading…</div></div>`;
-      if (v.error) return hubBar("<h1>PRs</h1>") + `<div class="body"><div class="m-empty">${esc(v.error)}</div></div>`;
+      if (v.error) return hubBar("<h1>PRs</h1>") + `<div class="body"><div class="m-empty"><div class="t1">Couldn't load the PRs</div><div class="t2 m-why">${esc(v.error)}</div><button type="button" class="m-btn sm" data-reloadprs>Try again</button></div></div>`;
       const repos = v.repos || [];
       const chips = repos.length > 1 ? `<div class="chips" role="tablist" aria-label="Repos" style="padding:0 6px 8px"><button type="button" class="m-chip" role="tab" data-repo="" aria-selected="${!S.repo}">All</button>${repos.map((r) => `<button type="button" class="m-chip" role="tab" data-repo="${esc(r)}" aria-selected="${S.repo === r}">${esc(chipLabel(r, repos))}</button>`).join("")}</div>` : "";
-      const list = prsShown().map((x) => `<button type="button" class="card" data-pr="${esc(x.repo)}#${x.number}"><span class="k"><span>${esc(repoLabel(x.repo, [...new Set([...(v.repos || []), ...(v.prs || []).map((y) => y.repo)])]))}#${x.number}${x.draft ? " · draft" : ""}</span><span>${x.review ? "review open" : esc(DECISION[x.decision] || "")}</span></span><span class="t1">${esc(x.title)}</span><span class="t2">${esc(x.author)} · +${x.additions} −${x.deletions} · ${esc(ago(x.updated))}</span></button>`).join("");
-      return hubBar("<h1>PRs</h1>") + `<div class="body"><div class="m-find"><input type="search" data-find value="${esc(S.find)}" aria-label="Find a PR" placeholder="Find by number, title or author"><button type="button" class="m-btn sm" data-reloadprs aria-label="Load the list again">↻</button></div>${chips}${list || `<div class="m-empty">No open PR${S.find ? " matches" : ""}.</div>`}</div>`;
+      const all = [...new Set([...(v.repos || []), ...(v.prs || []).map((y) => y.repo)])];
+      const list = prsShown().map((x) => {
+        const st = x.review ? ["In review", "m-st-rev"] : DECISION[x.decision] || ["", ""];
+        return `<button type="button" class="card" data-pr="${esc(x.repo)}#${x.number}"><span class="k"><span class="m-ell">${esc(repoLabel(x.repo, all))}#${x.number}${x.draft ? " · draft" : ""}</span><span class="m-dec ${st[1]}">${esc(st[0])}</span></span><span class="t1">${esc(x.title)}</span><span class="t2 m-ell"><span class="m-plusn">+${x.additions}</span> <span class="m-minusn">−${x.deletions}</span>${x.updated ? ` · ${esc(ago(x.updated))}` : ""} · ${esc(x.author)}</span></button>`;
+      }).join("");
+      const none = S.find.trim() ? `No PR matches “${esc(S.find.trim())}”.` : S.repo ? "No open PRs in this repo." : "No open PRs in the repos you follow.";
+      return hubBar("<h1>PRs</h1>") + `<div class="body"><div class="m-find"><input type="search" data-find value="${esc(S.find)}" aria-label="Find a PR" placeholder="Search number, title or author"><button type="button" class="m-btn sm m-icon" data-reloadprs aria-label="Load the list again">↻</button></div>${chips}${list || `<div class="m-empty">${none}</div>`}</div>`;
     }
     function prSheet(key) {
       const x = (S.prs?.prs || []).find((y) => `${y.repo}#${y.number}` === key);
       if (!x) return;
       if (x.review && review(x.review)) { S.view = { kind: "ov", id: x.review }; S.tab = "reviews"; draw(); return; }
-      S.sheet = { kind: "pr", html: `<h3>${esc(x.repo)}#${x.number}</h3><div class="t1">${esc(x.title)}</div><div class="t2">${esc(x.author)}${x.draft ? " · draft" : ""} · +${x.additions} −${x.deletions} · updated ${esc(ago(x.updated))}</div>
-        <div class="t2">Start review fetches the PR on the computer and has Claude write the guide. It takes a few minutes.</div>
+      S.sheet = { kind: "pr", html: `<h3>${esc(x.repo)}#${x.number}</h3><div class="t1">${esc(x.title)}</div><div class="t2">${esc(x.author)}${x.draft ? " · draft" : ""} · +${x.additions} −${x.deletions}${x.updated ? ` · updated ${esc(ago(x.updated))}` : ""}</div>
+        <div class="t2">Claude reads the PR on your computer and writes a step-by-step guide to it. This takes a few minutes.</div>
         <div class="row2"><button type="button" class="m-btn" data-close>Cancel</button><button type="button" class="m-btn gold" data-startrev="${esc(x.url)}">Start review</button></div>` };
       draw();
     }
@@ -136,10 +153,11 @@
       const list = S.reviews.map((r) => {
         const n = steps(r).length;
         const ok = steps(r).filter((s) => checked(r, s.id)).length;
-        const st = r.status === "ready" ? `${n} steps · ${ok} reviewed` : esc(r.status);
-        return `<button type="button" class="card" data-openrev="${esc(r.id)}"><span class="k"><span>${esc(r.repo.split("/").pop())}#${r.number}</span><span>${r.drafts.length ? `${r.drafts.length} draft${r.drafts.length > 1 ? "s" : ""}` : ""}</span></span><span class="t1">${esc(r.title)}</span><span class="t2">${st}</span></button>`;
+        const st = r.status === "ready" ? (ok === n ? `All ${n} steps reviewed` : `${ok} of ${n} steps reviewed`) : r.status === "error" ? "The guide failed. Open it to see why." : "Claude is writing the guide…";
+        const drafts = (r.drafts || []).length;
+        return `<button type="button" class="card" data-openrev="${esc(r.id)}"><span class="k"><span class="m-ell">${esc(r.repo.split("/").pop())}#${r.number}</span><span>${drafts ? `${drafts} draft${drafts > 1 ? "s" : ""}` : ""}</span></span><span class="t1">${esc(r.title)}</span><span class="t2${r.status === "error" ? " m-err" : ""}">${esc(st)}</span>${r.status === "ready" && n ? progress(r, -1) : ""}</button>`;
       }).join("");
-      return hubBar("<h1>Reviews</h1>") + `<div class="body">${list || `<div class="m-empty">No open review. Start one from PRs.</div>`}</div>`;
+      return hubBar("<h1>Reviews</h1>") + `<div class="body">${list || `<div class="m-empty">No reviews yet. Pick a PR in the PRs tab to start one.</div>`}</div>`;
     }
     function progress(r, cur) {
       const ss = steps(r);
@@ -154,12 +172,12 @@
       const counts = SEVS.map((v) => [v, all.filter((n) => n.severity === v).length]).filter(([, c]) => c).map(([v, c]) => `<span class="sev sev-${v}">${c} ${v}</span>`).join("");
       const verdict = { good: "looks good", change: "needs a change", question: "has a question" }[take?.verdict] || "";
       const body = r.status !== "ready"
-        ? `<div class="m-empty">${esc(r.status === "error" ? r.error || "The guide failed." : "Claude is writing the guide…")}</div>`
-        : `<div class="t1" style="font-size:13px;display:flex;justify-content:space-between"><span>${ss.length} steps · ${ok} reviewed</span><span class="t2">${r.drafts.length} draft${r.drafts.length === 1 ? "" : "s"}</span></div>${progress(r, ok === ss.length ? -1 : at)}
+        ? (r.status === "error" ? `<div class="m-empty"><div class="t1">The guide failed</div>${r.error ? `<div class="t2 m-why">${esc(r.error)}</div>` : ""}</div>` : `<div class="m-empty">Claude is writing the guide. This takes a few minutes.</div>`)
+        : `<div class="t1" style="font-size:13px;display:flex;justify-content:space-between;margin-top:6px"><span>${ok === ss.length ? `All ${ss.length} steps reviewed` : `${ok} of ${ss.length} steps reviewed`}</span><span class="t2">${r.drafts.length ? `${r.drafts.length} draft${r.drafts.length === 1 ? "" : "s"}` : ""}</span></div>${progress(r, ok === ss.length ? -1 : at)}
           ${take ? `<section class="m-take" aria-label="Claude on the PR"><div class="lbl">Claude on the PR${verdict ? ` · ${verdict}` : ""}</div><div class="m-what">${mdi(take.summary || "")}</div><div class="chips">${counts}</div></section>` : ""}
           <div class="m-steps">${ss.map((s, i) => `<button type="button" data-step="${i}" class="${checked(r, s.id) ? "done" : ""}${i === at && ok < ss.length ? " cur" : ""}"><span class="m-n">${checked(r, s.id) ? "✓" : i + 1}</span><span>${mdi(s.title)}</span></button>`).join("")}</div>`;
-      const go = r.status !== "ready" ? "" : ok === ss.length ? `<button type="button" class="m-btn gold" data-finish>Finish review</button>` : `<button type="button" class="m-btn" data-finish>Finish</button><button type="button" class="m-btn gold" data-step="${at}" style="flex:2">${at ? `Go on at step ${at + 1}` : "Start at step 1"}</button>`;
-      return hubBar(`<span class="m-mono t2">${esc(r.repo.split("/").pop())}#${r.number} · round ${r.round || 1}</span>`, "reviews")
+      const go = r.status !== "ready" ? "" : ok === ss.length ? `<button type="button" class="m-btn gold" data-finish>Finish review</button>` : `<button type="button" class="m-btn" data-finish>Finish</button><button type="button" class="m-btn gold" data-step="${at}" style="flex:2">${at ? `Continue at step ${at + 1}` : "Start at step 1"}</button>`;
+      return hubBar(`<span class="m-mono t2 m-ell">${esc(r.repo.split("/").pop())}#${r.number}${(r.round || 1) > 1 ? ` · round ${r.round}` : ""}</span>`, "reviews")
         + `<div class="body" style="padding:0 18px 16px"><h1>${esc(r.title)}</h1>${body}</div>${go ? `<div class="bar">${go}</div>` : ""}`;
     }
     function stepScreen(r, i) {
@@ -181,13 +199,13 @@
       return hubBar(`<span class="t2" style="font-weight:600">Step ${i + 1} of ${ss.length}</span>`, `ov:${r.id}`)
         + `<div class="body" style="padding:0 16px 16px" data-swipe="step">${progress(r, i)}<h1 style="font-size:21px;margin-top:8px">${mdi(s.title)}</h1>
           <div class="m-what${long ? " short" : ""}">${md(s.what || "")}${s.why ? `<p><b>${mdi(s.why)}</b></p>` : ""}</div>${long ? `<button type="button" class="more" data-more="${esc(s.id)}">More</button>` : ""}
-          ${qlabel}${qs}${codeBox(r, s, d)}${drafts.map((x) => `<div class="m-draft"><div class="t2 m-mono">${esc(x.path.split("/").pop())}:${x.line}</div>${esc(x.text)}</div>`).join("")}
+          ${qlabel}${qs}${codeBox(r, s, d)}${drafts.map((x) => `<div class="m-draft"><div class="t2">Your draft · <span class="m-mono">${esc(x.path.split("/").pop())}:${x.line}</span></div>${esc(x.text)}</div>`).join("")}
           ${cards ? `<h2 id="notes" style="margin:14px 0 6px">Claude's notes</h2>${cards}` : ""}</div>
-          <div class="bar"><button type="button" class="m-btn" style="flex:0 0 52px" data-prev aria-label="Previous step">${svg("back", 20)}</button><button type="button" class="m-btn" data-ask>Ask</button><button type="button" class="m-btn" data-comment ${S.sel ? "" : "disabled"}>Comment</button><button type="button" class="m-btn gold nowrap" style="flex:1.6" data-reviewed>${checked(r, s.id) ? "Next ›" : "Reviewed ›"}</button></div>`;
+          <div class="bar"><button type="button" class="m-btn" style="flex:0 0 52px" data-prev aria-label="Previous step">${svg("back", 20)}</button><button type="button" class="m-btn" data-ask>Ask</button>${S.sel ? `<button type="button" class="m-btn" data-comment>Comment</button>` : ""}<button type="button" class="m-btn gold nowrap" style="flex:1.6" data-reviewed>${checked(r, s.id) ? "Next ›" : "Reviewed ›"}</button></div>`;
     }
     // The narrow diff (42.4): one column, wrapped lines, a + on each line, folded context.
     function codeBox(r, s, d) {
-      if (d === undefined || d === null) return `<div class="code"><div class="fh">Loading the lines…</div></div>`;
+      if (d === undefined || d === null) return `<div class="code"><div class="fh">Loading the code…</div></div>`;
       if (d.error) return `<div class="code"><div class="fh">${esc(d.error)}</div></div>`;
       return (d.sections || []).map((sec, si) => {
         if (sec.note) return `<div class="code"><div class="fh">${esc(sec.path)} · ${esc(sec.note)}</div></div>`;
@@ -213,7 +231,7 @@
           }
         });
         flush();
-        return `<div class="code"><div class="fh"><span class="path">${esc(sec.path).replaceAll("/", "/<wbr>")}</span><span style="margin-left:auto;white-space:nowrap">+${add} −${del}</span><button type="button" class="m-wide${S.wide ? " x" : ""}" data-wide aria-label="${S.wide ? "Close the full-width code" : "Show the code at full width"}">${S.wide ? "✕" : "Expand"}</button></div>${out}</div>`;
+        return `<div class="code"><div class="fh"><span class="path">${esc(sec.path).replaceAll("/", "/<wbr>")}</span><span style="margin-left:auto;white-space:nowrap">+${add} −${del}</span><button type="button" class="m-wide${S.wide ? " x" : ""}" data-wide aria-label="${S.wide ? "Close the full-width code" : "Show the code at full width"}">${S.wide ? "✕" : "Expand"}</button></div><div class="m-lines">${out}</div></div>`;
       }).join("");
     }
     // Leading spaces and tabs become a left padding of at most 8 columns: a deep indent
@@ -258,7 +276,7 @@
       const sel = S.sel;
       if (!sel) return;
       S.sheet = { kind: "comment", html: `<h3>Comment on ${sel.start === sel.line ? `line ${sel.line}` : `lines ${sel.start}–${sel.line}`}</h3><div class="t2 m-mono">${esc(sel.path)}</div>
-        <textarea data-ctext aria-label="Your comment" placeholder="Your comment. It stays a draft until Finish review."></textarea>
+        <textarea data-ctext aria-label="Your comment" placeholder="Write a comment. It stays a draft until you finish the review."></textarea>
         <div class="row2"><button type="button" class="m-btn" data-close>Cancel</button><button type="button" class="m-btn gold" data-savecomment>Save draft</button></div>` };
       draw();
       root.querySelector("[data-ctext]")?.focus();
@@ -285,7 +303,7 @@
         const t = S.sheet?.thread && rr?.threads.find((x) => x.id === S.sheet.thread);
         const last = t?.messages.filter((m) => !m.me).at(-1);
         S.sheet.html = `<h3>Ask about ${sel ? `line ${sel.line}` : "this step"}</h3>${t ? `<div class="answer">${last ? mdi(last.text) : "Claude is thinking…"}</div>` : ""}
-          <textarea data-qtext aria-label="Your question" placeholder="Ask Claude about this step.">${esc(about || "")}</textarea>
+          <textarea data-qtext aria-label="Your question" placeholder="Ask Claude about ${sel ? "this line" : "this step"}">${esc(about || "")}</textarea>
           <div class="row2"><button type="button" class="m-btn" data-close>Close</button><button type="button" class="m-btn gold" data-sendask ${t?.busy ? "disabled" : ""}>Ask</button></div>`;
       };
       S.sheet.paint = paint;
@@ -307,7 +325,7 @@
       const n = notesOf(r, s.id, s.take).find((x) => x.key === key);
       if (!n) return;
       const task = `Fix this review note on PR #${r.number}${n.file ? `, ${n.file}${n.line ? `:${n.line}` : ""}` : ""}: ${n.text} Then run the tests for that code.`;
-      S.sheet = { kind: "fix", html: `<h3>Fix it with an agent</h3><div class="t2">A new agent starts in its own worktree on the PR's branch. The task waits in its prompt until you send it.</div>
+      S.sheet = { kind: "fix", html: `<h3>Fix it with an agent</h3><div class="t2">A new agent opens on the PR's branch with this task. It starts when you tap Send.</div>
         <textarea data-fixtask aria-label="The agent's task">${esc(task)}</textarea>
         <div class="row2"><button type="button" class="m-btn" data-close>Cancel</button><button type="button" class="m-btn gold" data-startfix>Start agent</button></div>` };
       S.sheet.start = async () => {
@@ -322,7 +340,7 @@
           S.view = { kind: "agent", id: w.pane };
           S.tab = "agents";
           draw();
-          toast(`${w.reused ? "The agent works in" : "New worktree on"} ${w.branch}${w.push ? `, pushes to ${w.push}` : ", cannot push"}. Tap Send what waits when it is ready.`);
+          toast(`Agent ready on ${w.branch}${w.push ? "" : " (it can't push)"}. Check the task, then tap Send.`);
         } catch (e) { if (btn) { btn.disabled = false; btn.textContent = "Start agent"; } fail(e); }
       };
       draw();
@@ -354,10 +372,10 @@
       S.sheet.event = "COMMENT";
       const paint = () => {
         const drafts = review(r.id)?.drafts || [];
-        S.sheet.html = `<h3>Finish review</h3>${p.newer ? `<div class="t2">The PR has newer commits than the reviewed one.</div>` : ""}
-          <div class="t2">${drafts.length} comment${drafts.length === 1 ? "" : "s"} as ${esc(p.login)}</div>${drafts.map((x) => `<div class="m-draft"><div class="t2 m-mono">${esc((x.path || "").split("/").pop())}${x.line ? `:${x.line}` : ""}</div>${esc(x.text)}</div>`).join("")}
+        S.sheet.html = `<h3>Finish review</h3>${p.newer ? `<div class="t2 m-warn">The PR has new commits since this review started.</div>` : ""}
+          <div class="t2">${drafts.length ? `${drafts.length} comment${drafts.length === 1 ? "" : "s"}, posted as ${esc(p.login)}` : `No comments. Posted as ${esc(p.login)}.`}</div>${drafts.map((x) => `<div class="m-draft"><div class="t2 m-mono">${esc((x.path || "").split("/").pop())}${x.line ? `:${x.line}` : ""}</div>${esc(x.text)}</div>`).join("")}
           <div class="verdicts">${[["COMMENT", "Comment"], ["APPROVE", "Approve"], ["REQUEST_CHANGES", "Request changes"]].map(([k, l]) => `<button type="button" class="m-btn" data-event="${k}" aria-pressed="${S.sheet.event === k}">${l}</button>`).join("")}</div>
-          <textarea data-summary aria-label="Summary" placeholder="A summary (optional)">${esc(review(r.id)?.summary || "")}</textarea>
+          <textarea data-summary aria-label="Summary" placeholder="Add a summary (optional)">${esc(review(r.id)?.summary || "")}</textarea>
           <div class="row2"><button type="button" class="m-btn" data-close>Cancel</button><button type="button" class="m-btn gold" data-send>Send to GitHub</button></div>`;
       };
       S.sheet.paint = paint;
@@ -381,13 +399,15 @@
       const name = (p) => p.title || p.repo;
       const needs = claude.filter((p) => p.permit || p.lamp === "needs");
       const rest = claude.filter((p) => !needs.includes(p));
-      const group = (title, list) => list.length ? `<h2>${title} · ${list.length}</h2>${list.map((p) => `<button type="button" class="card" data-agent="${esc(p.id)}"><span class="k"><span>${esc(p.id)} · ${esc(p.repo)}</span><span class="st-${esc(p.lamp)}">${esc(p.lamp === "turn" ? "your turn" : p.lamp)}</span></span><span class="t1">${esc(name(p))}</span>${p.summary ? `<span class="t2">${esc(p.summary)}</span>` : ""}</button>`).join("")}` : "";
-      const head = (p) => `<button type="button" class="m-plain" data-agent="${esc(p.id)}"><span class="k"><span>${esc(p.id)} · ${esc(p.branch || p.repo)}</span></span><span class="t1">${esc(name(p))}</span></button>`;
-      const permits = needs.map((p) => p.permit ? permitCard(p, head(p)) : `<article class="permit">${head(p)}<div class="t2">${esc(p.summary || "It waits for you in its pane.")}</div></article>`).join("");
+      // Where it works: the repo and the branch, and its pane id last, as the desktop names it.
+      const meta = (p) => [p.title && p.title !== p.repo ? p.repo : "", p.branch, p.id].filter(Boolean).map(esc).join(" · ");
+      const group = (title, list) => list.length ? `<h2>${title} · ${list.length}</h2>${list.map((p) => `<button type="button" class="card m-agent" data-agent="${esc(p.id)}"><span class="m-line1"><span class="t1 m-ell">${esc(name(p))}</span><span class="m-state st-${esc(p.lamp)}">${esc(stateOf(p))}</span></span>${p.summary ? `<span class="t2 m-sum">${mdi(p.summary)}</span>` : ""}<span class="m-meta m-ell">${meta(p)}</span></button>`).join("")}` : "";
+      const head = (p) => `<button type="button" class="m-plain" data-agent="${esc(p.id)}"><span class="t1 m-ell">${esc(name(p))}</span><span class="m-meta m-ell">${meta(p)}</span></button>`;
+      const permits = needs.map((p) => p.permit ? permitCard(p, head(p)) : `<article class="permit">${head(p)}<div class="t2 m-sum">${p.summary ? mdi(p.summary) : "It needs you. Open it on the computer."}</div></article>`).join("");
       const working = rest.filter((p) => p.lamp === "working");
       const turn = rest.filter((p) => p.lamp === "turn");
       const other = rest.filter((p) => p.lamp !== "working" && p.lamp !== "turn");
-      return hubBar("<h1>Agents</h1>") + `<div class="body">${needs.length ? `<h2 style="color:var(--gold)">Needs you · ${needs.length}</h2>${permits}` : ""}${group("Your turn", turn)}${group("Working", working)}${group("Other", other)}${claude.length ? "" : `<div class="m-empty">No agents on this hub.</div>`}</div>`;
+      return hubBar("<h1>Agents</h1>") + `<div class="body">${needs.length ? `<h2 class="m-needs">Needs you · ${needs.length}</h2>${permits}` : ""}${group("Your turn", turn)}${group("Working", working)}${group("Other", other)}${claude.length ? "" : `<div class="m-empty"><div class="t1">No agents yet</div><div class="t2">Start a Claude agent on the computer and it shows up here.</div></div>`}</div>`;
     }
     // The agent's screen (42.5): its last lines, read only, and a box for your message.
     // Lines of Claude Code's own frame: rules and boxes, the prompt, the status footer.
@@ -396,84 +416,110 @@
     // AskUserQuestion is a question for you, not a command: it has no Allow that means anything.
     const isQuestion = (permit) => /^AskUserQuestion\b/.test(permit?.summary || "");
     const permitCard = (p, head) => isQuestion(p.permit)
-      ? `<article class="permit">${head}<div class="t1">It asks you a question</div><div class="t2">Answer it in its pane on the computer: a phone can't pick an answer yet.</div></article>`
+      ? `<article class="permit">${head}<div class="t1">It asks you a question</div><div class="t2">Answer it on the computer. The phone can't answer questions yet.</div></article>`
       : `<article class="permit">${head}<div class="t1">It wants to run</div><pre>${esc(p.permit.summary)}</pre><div class="row2"><button type="button" class="m-btn" data-permit="${esc(p.permit.id)}" data-allow="0">Deny</button><button type="button" class="m-btn gold" data-permit="${esc(p.permit.id)}" data-allow="1">Allow</button></div></article>`;
     const plain = (s) => String(s).replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, "").replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
     // Markdown for Claude's messages: code blocks, headings, lists, paragraphs, and
     // inline code and bold. Everything is escaped first; only these tags come back.
+    // A list goes on over blank lines and indented lines: a code block or a second
+    // paragraph under "1." stays in that item, and "2." after it is still 2.
     function mdx(src) {
       const out = [];
-      const parts = String(src ?? "").split(/^[ \t]*```[^\n]*\n?/m);
-      parts.forEach((part, k) => {
-        if (k % 2) {
-          const lines = part.replace(/\n[ \t]*$/, "").split("\n");
-          const cut = Math.min(...lines.filter((l) => l.trim()).map((l) => /^[ \t]*/.exec(l)[0].length), 1e9);
-          out.push(`<pre class="m-block"><code>${esc(lines.map((l) => l.slice(cut === 1e9 ? 0 : cut)).join("\n"))}</code></pre>`);
-          return;
+      let list = null;
+      let para = [];
+      let code = null;
+      let gap = false;
+      const listHtml = (l) => `<${l.tag}${l.tag === "ol" && l.start !== 1 ? ` start="${l.start}"` : ""}>${l.items.map((x) => `<li>${x.html}${x.sub ? listHtml(x.sub) : ""}</li>`).join("")}</${l.tag}>`;
+      const flush = () => { if (list) { out.push(listHtml(list)); list = null; } };
+      const endPara = () => { if (para.length) { out.push(`<p>${para.map(mdi).join("<br>")}</p>`); para = []; } };
+      const last = () => list.items[list.items.length - 1];
+      const block = (c) => {
+        const lines = c.lines;
+        while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+        const cut = Math.min(...lines.filter((l) => l.trim()).map((l) => /^[ \t]*/.exec(l)[0].length), 1e9);
+        const html = `<pre class="m-block"><code>${esc(lines.map((l) => l.slice(cut === 1e9 ? 0 : cut)).join("\n"))}</code></pre>`;
+        if (c.inList && list) last().html += html;
+        else out.push(html);
+      };
+      for (const line of String(src ?? "").split("\n")) {
+        if (code) {
+          if (/^\s*```/.test(line)) { block(code); code = null; } else code.lines.push(line);
+          continue;
         }
-        let list = null;
-        const flush = () => { if (list) { out.push(`<${list.tag}>${list.items.map((x) => `<li>${mdi(x)}</li>`).join("")}</${list.tag}>`); list = null; } };
-        let para = [];
-        const endPara = () => { if (para.length) { out.push(`<p>${para.map(mdi).join("<br>")}</p>`); para = []; } };
-        for (const line of part.split("\n")) {
-          const ul = /^\s*[-*•]\s+(.*)$/.exec(line);
-          const ol = /^\s*\d+[.)]\s+(.*)$/.exec(line);
-          const h = /^\s*#{1,6}\s+(.*)$/.exec(line);
-          if (ul || ol) {
-            endPara();
-            const tag = ul ? "ul" : "ol";
-            if (list && list.tag !== tag) flush();
-            (list ||= { tag, items: [] }).items.push((ul || ol)[1]);
-          } else if (h) { endPara(); flush(); out.push(`<p class="m-h">${mdi(h[1])}</p>`); }
-          else if (!line.trim()) { endPara(); flush(); }
-          else { flush(); para.push(line); }
+        const ind = /^\s*/.exec(line)[0].length;
+        const fence = /^\s*```/.test(line);
+        const item = /^(\s*)(?:([-*•])|(\d+)[.)])\s+(.*)$/.exec(line);
+        const h = /^\s*#{1,6}\s+(.*)$/.exec(line);
+        if (!line.trim()) { endPara(); gap = true; continue; }
+        // Under a list item: indented, or a fence. Anything else at the margin ends the list.
+        const under = list && ind >= 2 && !(item && item[1].length <= list.ind);
+        if (fence) {
+          endPara();
+          if (!under) flush();
+          code = { lines: [], inList: !!under };
+          gap = false;
+          continue;
         }
-        endPara();
-        flush();
-      });
+        if (item && under && item[1].length > list.ind) {
+          const tag = item[2] ? "ul" : "ol";
+          const it = last();
+          if (!it.sub || it.sub.tag !== tag) it.sub = { tag, start: +item[3] || 1, ind: item[1].length, items: [] };
+          it.sub.items.push({ html: mdi(item[4]) });
+        } else if (item) {
+          endPara();
+          const tag = item[2] ? "ul" : "ol";
+          if (list && list.tag !== tag) flush();
+          (list ||= { tag, start: +item[3] || 1, ind: item[1].length, items: [] }).items.push({ html: mdi(item[4]) });
+        } else if (h) { endPara(); flush(); out.push(`<p class="m-h">${mdi(h[1])}</p>`); }
+        else if (under) { const it = last(); it.html += `${gap ? "<br><br>" : "<br>"}${mdi(line.trim())}`; }
+        else { flush(); para.push(line); }
+        gap = false;
+      }
+      if (code) block(code);
+      endPara();
+      flush();
       return out.join("");
     }
     // The conversation: your messages in bubbles, Claude's as text, each tool as one
     // small row that opens on a tap. A permit or a question sits at the end, in the stream.
-    const waitingBubbles = (c) => (c.waiting || []).map((x) => `<div class="m-msg you queued"><div class="m-bub">${esc(x).replace(/\n/g, "<br>")}</div><div class="t2 m-q">Waits until it is done</div></div>`).join("");
+    const waitingBubbles = (c) => (c.waiting || []).map((x) => `<div class="m-msg you queued"><div class="m-bub">${esc(x).replace(/\n/g, "<br>")}</div><div class="t2 m-q">Sends when it stops</div></div>`).join("");
+    const toolState = (x) => (x.output === null || x.output === undefined ? "run" : x.error ? "err" : "ok");
+    const toolRow = (x) => {
+      const st = toolState(x);
+      return `<details class="m-tool ${st}" data-k="${esc(x.id)}"><summary><span class="m-ti" aria-hidden="true">${st === "err" ? "✕" : st === "run" ? "•" : "✓"}</span><span class="m-tl">${esc(x.label)}</span></summary>${x.input ? `<pre class="m-block"><code>${esc(x.input)}</code></pre>` : ""}${x.output ? `<pre class="m-block out"><code>${esc(x.output)}</code></pre>` : ""}</details>`;
+    };
+    // Three or more tools in a row fold into one "Used 5 tools" row. One that still
+    // runs stays out of the fold, so you see what it does now.
+    function toolRun(run) {
+      const live = run.filter((x) => toolState(x) === "run");
+      const done = run.filter((x) => toolState(x) !== "run");
+      if (done.length < 3) return run.map(toolRow).join("");
+      const errs = done.filter((x) => x.error).length;
+      return `<details class="m-tool m-tools ${errs ? "err" : "ok"}" data-k="run-${esc(done[0].id)}"><summary><span class="m-ti" aria-hidden="true">${errs ? "✕" : "✓"}</span><span class="m-tl">Used ${done.length} tools${errs ? ` · ${errs} failed` : ""}</span></summary><div class="m-toolrun">${done.map(toolRow).join("")}</div></details>` + live.map(toolRow).join("");
+    }
     function stream(p) {
       const c = S.chat.get(p.id);
-      if (!c) return `<div class="m-empty">Loading the conversation…</div>`;
+      if (!c) return `<div class="m-empty">Loading…</div>`;
       if (!c.session) {
         const lines = screenLines(p.tail);
-        return `<div class="t2" style="padding:4px 2px 8px">No conversation file yet. Its last lines:</div><pre class="m-screen">${lines.length ? esc(lines.join("\n")) : "Nothing yet."}</pre>` + waitingBubbles(c);
+        return `<div class="t2" style="padding:4px 2px 8px">No chat yet. The last lines from its terminal:</div><pre class="m-screen">${lines.length ? esc(lines.join("\n")) : "Nothing yet."}</pre>` + waitingBubbles(c);
       }
-      const tool = (x) => {
-        const st = x.output === null || x.output === undefined ? "run" : x.error ? "err" : "ok";
-        return `<details class="m-tool ${st}"><summary><span class="m-ti" aria-hidden="true">${st === "err" ? "✕" : st === "run" ? "•" : "✓"}</span><span class="m-tl">${esc(x.label)}</span></summary>${x.input ? `<pre class="m-block"><code>${esc(x.input)}</code></pre>` : ""}${x.output ? `<pre class="m-block out"><code>${esc(x.output)}</code></pre>` : ""}</details>`;
-      };
-      // A run of 3 or more tools folds into one row, as in the Claude app; the last one
-      // stays in view, so you see what runs now.
-      const out = [];
-      for (let k = 0; k < c.items.length; k++) {
-        const x = c.items[k];
-        if (x.kind === "you") { out.push(`<div class="m-msg you"><div class="m-bub">${mdi(x.text).replace(/\n/g, "<br>")}</div></div>`); continue; }
-        if (x.kind === "claude") { out.push(`<div class="m-msg claude">${mdx(x.text)}</div>`); continue; }
-        let j = k;
-        while (j + 1 < c.items.length && c.items[j + 1].kind === "tool") j++;
-        const run = c.items.slice(k, j + 1);
-        if (run.length >= 3) {
-          const folded = run.slice(0, -1);
-          const bad = folded.filter((y) => y.error).length;
-          const key = `${p.id}|${folded[0].id}`;
-          out.push(`<details class="m-tools" data-fold="${esc(key)}"${S.open.has(`fold|${key}`) ? " open" : ""}><summary><span class="m-ti" aria-hidden="true">›</span><span class="m-tl">Used ${folded.length} tools${bad ? ` · ${bad} failed` : ""}</span></summary>${folded.map(tool).join("")}</details>`);
-          out.push(tool(run.at(-1)));
-        } else out.push(...run.map(tool));
-        k = j;
+      let rows = "";
+      let run = [];
+      for (const x of c.items) {
+        if (x.kind === "tool") { run.push(x); continue; }
+        if (run.length) { rows += toolRun(run); run = []; }
+        if (x.kind === "you") rows += `<div class="m-msg you"><div class="m-bub">${mdi(x.text).replace(/\n/g, "<br>")}</div></div>`;
+        else if (x.kind === "claude") rows += `<div class="m-msg claude">${mdx(x.text)}</div>`;
       }
-      const rows = out.join("");
+      if (run.length) rows += toolRun(run);
       const queued = waitingBubbles(c);
-      const more = c.more ? `<div class="t2 m-older">${c.more} older message${c.more > 1 ? "s" : ""} on the computer</div>` : "";
+      const more = c.more ? `<div class="t2 m-older">${c.more} earlier message${c.more > 1 ? "s are" : " is"} only on the computer</div>` : "";
       const waiting = ["idle", "turn"].includes(p.lamp) && !p.permit ? promptText(p.tail) : "";
       const busy = workingFor(p.tail);
       const tail = p.permit ? permitCard(p, "")
         : p.lamp === "working" ? `<div class="m-working" aria-live="polite"><span></span><span></span><span></span> Working${busy ? ` · ${esc(busy)}` : ""}</div>`
-        : waiting ? `<div class="m-wait"><div class="t2">A task waits in its prompt</div><div class="m-bub">${esc(waiting).replace(/\n/g, "<br>")}</div><button type="button" class="m-btn sm gold" data-sayenter>Send it</button></div>` : "";
+        : waiting ? `<div class="m-wait"><div class="t2">Typed in its prompt, not sent yet</div><div class="m-bub">${esc(waiting).replace(/\n/g, "<br>")}</div><button type="button" class="m-btn sm gold" data-sayenter>Send</button></div>` : "";
       return more + (rows || `<div class="m-empty">No messages yet.</div>`) + queued + tail;
     }
     // The text in the agent's prompt line (❯), with the lines that follow it up to the
@@ -495,17 +541,19 @@
       }
       return "";
     }
+    // A name for the field's hint: one line, so the field stays one line high.
+    const short = (t) => (t.length > 24 ? `${t.slice(0, 23).trimEnd()}…` : t);
     function agentScreen(p) {
-      const waits = ["idle", "turn", "error", "limit"].includes(p.lamp) && !p.permit;
       const open = p.lamp !== "ended";
       if (!S.chat.has(p.id)) loadChat(p.id);
-      const state = p.permit ? "waits for you" : { turn: "your turn", idle: "waits for you", working: "working", ended: "ended", needs: "needs you", error: "error", limit: "at its limit" }[p.lamp] || p.lamp;
+      const name = p.title || p.repo;
       const draft = S.drafts[p.id] || "";
-      return `<div class="top m-chathead"><button type="button" class="back" data-go="agents" aria-label="Back">${svg("back")}</button><div class="m-who"><span class="t1">${esc(p.title || p.repo)}</span><span class="t2"><span class="dot st-${esc(p.lamp)}"></span>${esc(state)} · ${esc(p.branch || p.repo)}</span></div></div>
+      const pend = S.pend[p.id] && draft.trim();
+      return `<div class="top m-chathead"><button type="button" class="back" data-go="agents" aria-label="Back">${svg("back")}</button><div class="m-who"><span class="t1">${esc(name)}</span><span class="t2"><span class="dot st-${esc(p.permit ? "needs" : p.lamp)}"></span>${esc(stateOf(p))}${p.branch ? ` · ${esc(p.branch)}` : ""}</span></div></div>${offline()}
         <div class="body m-stream" data-stream>${stream(p)}</div>
-        <div class="m-composer">
-          <div class="m-field"><textarea data-say rows="1" ${open ? "" : "disabled"} aria-label="Your message to the agent" placeholder="${!open ? "The agent ended" : waits ? `Message ${esc(p.title || p.repo)}` : "It goes in when the agent is done"}">${esc(draft)}</textarea>
-          <button type="button" class="m-send" data-saysend aria-label="Send" ${open && draft.trim() ? "" : "disabled"}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div></div>`;
+        <div class="m-composer">${pend ? `<div class="m-pend" role="status"><span>Sends when it stops</span><button type="button" class="m-link" data-unpend>Cancel</button></div>` : ""}
+          <div class="m-field"><textarea data-say rows="1" ${open ? "" : "disabled"} aria-label="Your message to the agent" placeholder="${open ? `Message ${esc(short(name))}` : "This agent has ended"}">${esc(draft)}</textarea>
+          <button type="button" class="m-send" data-saysend aria-label="Send" ${open && draft.trim() && !pend ? "" : "disabled"}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div></div>`;
     }
     // The conversation comes from the agent's session file, every 3 s while it shows.
     async function loadChat(id) {
@@ -526,39 +574,67 @@
       const p = S.panes.find((x) => x.id === S.view?.id);
       if (!el || !p) return draw();
       const bottom = first || el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-      const open = new Set([...el.querySelectorAll("details[open] .m-tl")].map((x) => x.textContent));
+      const open = new Set([...el.querySelectorAll("details[open]")].map((x) => x.dataset.k));
       el.innerHTML = stream(p);
-      el.querySelectorAll("details .m-tl").forEach((x) => { if (open.has(x.textContent)) x.closest("details").open = true; });
+      el.querySelectorAll("details").forEach((x) => { if (open.has(x.dataset.k)) x.open = true; });
       if (S.chatTop) { el.scrollTop = 0; S.chatTop = false; }
       else if (bottom) el.scrollTop = el.scrollHeight;
     }
     setInterval(() => { if (S.view?.kind === "agent" && !document.hidden) loadChat(S.view.id); }, 3000);
     async function say(p, text) {
-      try {
-        const r = await call("pane_say", { id: p.id, text });
-        haptic();
-        S.drafts[p.id] = "";
+      if (S.sending) return;
+      S.sending = true;
+      let r;
+      try { r = await call("pane_say", { id: p.id, text }); } catch (e) {
+        S.sending = false;
+        // A hub from before the wait (SPEC 42.5) says no while the agent works. The
+        // text stays in the field and goes in by itself when the agent waits.
+        if (text && /working|permit|waits for/i.test(String(e?.message || e))) { S.pend[p.id] = true; draw(); return; }
+        delete S.pend[p.id];
+        return fail(e);
+      }
+      S.sending = false;
+      haptic();
+      delete S.pend[p.id];
+      // Clear the field only if it still holds what went: you may have typed on.
+      if (S.drafts[p.id]?.trim() === text) S.drafts[p.id] = "";
+      if (S.view?.kind === "agent" && S.view.id === p.id) {
         const ta = root.querySelector("[data-say]");
-        if (ta) { ta.value = ""; grow(ta); }
+        if (ta && ta.value.trim() === text) { ta.value = ""; grow(ta); }
         const b = root.querySelector("[data-saysend]");
-        if (b) b.disabled = true;
-        // Your message shows at once; the file catches up.
-        const c = S.chat.get(p.id);
-        if (text && r?.queued && c) { (c.waiting ||= []).push(text); paintStream(true); }
-        else if (text && c?.session) { c.items.push({ kind: "you", text, at: Math.floor(Date.now() / 1000) }); paintStream(true); }
-        setTimeout(() => { loadPanes(); loadChat(p.id); }, 900);
-      } catch (e) { fail(e); }
+        if (b) b.disabled = !ta?.value.trim();
+        root.querySelector(".m-pend")?.remove();
+      }
+      // Your message shows at once; the file catches up.
+      const c = S.chat.get(p.id);
+      if (text && r?.queued && c) { (c.waiting ||= []).push(text); paintStream(true); }
+      else if (text && c?.session) { c.items.push({ kind: "you", text, at: Math.floor(Date.now() / 1000) }); paintStream(true); }
+      setTimeout(() => { loadPanes(); if (S.view?.kind === "agent" && S.view.id === p.id) loadChat(p.id); }, 900);
+    }
+    // A message that waits on the phone goes in once its agent waits for you.
+    function pump() {
+      for (const id of Object.keys(S.pend)) {
+        const p = S.panes.find((x) => x.id === id);
+        const text = (S.drafts[id] || "").trim();
+        if (!p || !text || p.lamp === "ended") { delete S.pend[id]; continue; }
+        if (["idle", "turn"].includes(p.lamp) && !p.permit) say(p, text);
+      }
     }
     // The field grows with its text, up to about five lines.
-    const grow = (ta) => { ta.style.height = "auto"; ta.style.height = `${Math.min(ta.scrollHeight, 132)}px`; };
+    const grow = (ta) => { ta.style.height = "auto"; if (ta.value) ta.style.height = `${Math.min(ta.scrollHeight, 132)}px`; };
 
     // ---------- You (42.6) ----------
     function youScreen() {
       const h = S.hub;
-      return hubBar("<h1>You</h1>") + `<div class="body"><div class="card"><span class="k"><span>Hub</span></span><span class="t1">${esc(h.name)}</span><span class="t2">${h.linked ? "Linked" : "Not linked"}${h.version ? ` · ${esc(h.version)}` : ""}</span></div>
-        <div class="card"><span class="k"><span>Look</span></span><div class="chips" role="radiogroup" aria-label="Light or dark">${[["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([k, l]) => `<button type="button" class="m-chip" role="radio" data-theme="${k}" aria-checked="${S.theme === k}" aria-selected="${S.theme === k}">${l}</button>`).join("")}</div></div>
-        <div class="card"><span class="k"><span>This phone</span></span><span class="t2">You manage devices on the computer: <span class="m-mono">sb devices</span>.</span></div>
-        ${api.unpair ? `<button type="button" class="m-btn" data-unpair>Remove this phone</button>` : ""}</div>`;
+      return hubBar("<h1>You</h1>") + `<div class="body"><h2>Linked to</h2><div class="card"><span class="t1">${esc(hubName(h))}</span><span class="t2 m-ell"><span class="dot${h.linked ? " on" : ""} m-inl"></span>${h.linked ? "Linked" : "Offline"}${h.name !== hubName(h) ? ` · ${esc(h.name)}` : ""}${h.version ? ` · ${esc(h.version)}` : ""}</span></div>
+        <h2>Appearance</h2><div class="card"><div class="chips" role="radiogroup" aria-label="Light or dark">${[["system", "Same as phone"], ["light", "Light"], ["dark", "Dark"]].map(([k, l]) => `<button type="button" class="m-chip" role="radio" data-theme="${k}" aria-checked="${S.theme === k}" aria-selected="${S.theme === k}">${l}</button>`).join("")}</div></div>
+        ${api.unpair ? `<h2>This phone</h2><button type="button" class="card m-danger" data-unpair>Remove this phone</button><div class="t2 m-foot">It stops getting your agents and reviews. You can pair it again from the computer.</div>` : ""}</div>`;
+    }
+    function unpairSheet() {
+      const h = hubName(S.hub);
+      S.sheet = { kind: "unpair", html: `<h3>Remove this phone?</h3><div class="t2">It unpairs from ${esc(h)}. To use it again, run <span class="m-mono">sb pair</span> on the computer.</div>
+        <div class="row2"><button type="button" class="m-btn" data-close>Cancel</button><button type="button" class="m-btn m-red" data-unpairok>Remove</button></div>` };
+      draw();
     }
 
     // ---------- drawing and input ----------
@@ -631,7 +707,10 @@
         return;
       }
       if (d.permit) { call("permit_answer", { permit: d.permit, allow: d.allow === "1" }).then(() => { haptic(); loadPanes(); }).catch(fail); return; }
-      if (d.unpair !== undefined) { api.unpair?.(); return; }
+      if (d.unpair !== undefined) return unpairSheet();
+      if (d.unpairok !== undefined) { S.sheet = null; draw(); api.unpair?.(); return; }
+      if (d.reconnect !== undefined) { t.disabled = true; t.textContent = "Trying…"; Promise.resolve(api.reconnect?.()).catch(() => {}).finally(() => setTimeout(draw, 1500)); return; }
+      if (d.unpend !== undefined) { if (S.view) delete S.pend[S.view.id]; draw(); return; }
       if (!r || !s) return;
       const i = S.view.i;
       if (d.more) { S.open.add(`${r.id}|${s.id}`); draw(); return; }
@@ -681,7 +760,9 @@
       if (e.target.matches("[data-say]")) {
         if (S.view?.kind === "agent") S.drafts[S.view.id] = e.target.value;
         const b = root.querySelector("[data-saysend]");
-        if (b) b.disabled = !e.target.value.trim();
+        if (b) b.disabled = !e.target.value.trim() || !!root.querySelector(".m-pend");
+        // An empty field has nothing to send later.
+        if (!e.target.value.trim() && S.view && S.pend[S.view.id]) { delete S.pend[S.view.id]; root.querySelector(".m-pend")?.remove(); }
         grow(e.target);
       }
     });
@@ -732,6 +813,7 @@
       const v = e.payload ?? e;
       if (!Array.isArray(v)) return loadPanes();
       S.panes = v;
+      pump();
       // A full draw keeps the field: its text is in S.drafts, and draw gives the focus back.
       const el = root.querySelector("[data-stream]");
       const bottom = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -739,8 +821,9 @@
       if (S.view?.kind === "agent" && bottom) root.querySelector("[data-stream]")?.scrollTo(0, 1e9);
     });
 
-    // A link opens a screen: #agents, #reviews, #prs, #you, #review/<id> (the overview)
-    // or #review/<id>/<step number from 1>. Notices and tests use it.
+    // A link opens a screen: #agents, #reviews, #prs, #you, #agent/<id>[/top],
+    // #review/<id or PR number> (the overview) or #review/<id>/<step number from 1>.
+    // Notices and tests use it.
     function route() {
       const [what, id, n, part] = decodeURIComponent(location.hash.slice(1)).split("/");
       if (["agents", "reviews", "prs", "you"].includes(what)) { S.tab = what; S.view = null; if (what === "prs" && !S.prs) loadPrs(); }
@@ -750,7 +833,12 @@
         S.chat.delete(id);
         S.chatTop = n === "top";
       }
-      else if (what === "review" && id) { S.tab = "reviews"; S.view = n ? { kind: "step", id, i: Math.max(0, +n - 1) } : { kind: "ov", id }; }
+      else if (what === "review" && id) {
+        // By its id, or by the PR's number: #review/10566/2.
+        const rid = (review(id) || S.reviews.find((r) => String(r.number) === id))?.id || id;
+        S.tab = "reviews";
+        S.view = n ? { kind: "step", id: rid, i: Math.max(0, +n - 1) } : { kind: "ov", id: rid };
+      }
       else return;
       S.sel = null;
       draw();
@@ -759,14 +847,23 @@
     }
     window.addEventListener("hashchange", route);
 
+    // The link: down shows the strip; back up loads what may have changed meanwhile.
+    function setHub(h) {
+      const was = S.hub.linked;
+      S.hub = { ...S.hub, ...h };
+      if (S.hub.linked && !was) { S.hub.seen = null; loadPanes(); loadReviews(); if (S.prs) loadPrs(); }
+      draw();
+    }
+    api.listen?.("link", (e) => {
+      const v = e.payload ?? e;
+      if (typeof v?.up !== "boolean" || v.up === S.hub.linked) return;
+      setHub({ linked: v.up, seen: v.up ? null : "just now" });
+    });
+
     loadPanes();
     loadReviews().then(route);
     draw();
-    return {
-      root,
-      setHub(h) { S.hub = { ...S.hub, ...h }; draw(); },
-      state: S,
-    };
+    return { root, setHub, state: S };
   }
   window.SBM = { mount };
 
@@ -788,8 +885,18 @@
       listen: (ev, fn) => T.event.listen(ev, fn),
       hub: linkOf(link),
       unpair: () => T.core.invoke("phone_unpair").then(() => location.reload()),
+      reconnect: () => T.core.invoke("link_reconnect"),
     });
   }
+  // A paired phone whose link is down at the start still gets its screens, with the
+  // strip that says so, not the desktop page. It waits a moment: the link may be
+  // on its way up.
+  if (window.__TAURI__?.core) setTimeout(() => {
+    if (ui) return;
+    window.__TAURI__.core.invoke("link_state").then((st) => {
+      if (!ui && st?.phone && st.paired && !st.up) onPhone(st);
+    }).catch(() => {});
+  }, 4000);
   if (window.SBPhone?.ready) window.SBPhone.ready(onPhone);
   else document.addEventListener("sb:phone-ready", (e) => onPhone(e.detail));
 })();

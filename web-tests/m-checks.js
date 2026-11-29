@@ -55,13 +55,27 @@
     review_ask: () => "t1", review_post_preview: () => ({ login: "me", token: "tok", newer: null, plan: {} }), review_post: () => "https://github.com/x",
     review_open: () => "r1",
     review_work: () => ({ pane: "p9", branch: "redb-fixes", push: "me", reused: false, note: null }),
-    pane_say: (a) => ({ queued: !["idle", "turn"].includes(panes.find((x) => x.id === a.id)?.lamp) }),
-    pane_chat: (a) => (a.id === "p9" && chatFile ? { session: true, more: 3, items: chat } : { session: false, items: [], more: 0 }),
+    // oldHub: a hub from before the wait, which says no while the agent works.
+    pane_say: (a) => {
+      const busy = !["idle", "turn"].includes(panes.find((x) => x.id === a.id)?.lamp);
+      if (oldHub && busy) throw new Error("The agent is working. Send your message when it waits for you.");
+      return { queued: busy };
+    },
+    pane_chat: (a) => (a.id === "p9" && chatFile ? { session: true, more: 3, items: chat } : a.id === "p7" ? { session: true, more: 0, items: toolChat } : { session: false, items: [], more: 0 }),
   };
+  let oldHub = false;
+  let unpaired = false;
+  // Four done tools in a row and one that runs: the four fold, the running one shows.
+  const toolChat = [
+    { kind: "you", text: "Run it all", at: 1 },
+    ...["a", "b", "c", "d"].map((k, n) => ({ kind: "tool", id: `f${k}`, name: "Bash", label: `Step ${k}`, input: k, output: "ok", error: n === 2, at: 2 })),
+    { kind: "tool", id: "fe", name: "Bash", label: "Step e runs", input: "e", output: null, error: false, at: 3 },
+  ];
   const api = {
     call: async (cmd, args) => { calls.push([cmd, args]); const f = answers[cmd]; return f ? JSON.parse(JSON.stringify(f(args))) : null; },
     listen: (ev, f) => (handlers[ev] ||= []).push(f),
     hub: { name: "archlinux", linked: true },
+    unpair: () => { unpaired = true; },
   };
   const ui = window.SBM.mount($("#app"), api);
   const extra = document.createElement("div");
@@ -92,8 +106,8 @@
   await tap('[data-tab="prs"]');
   await wait(40);
   check("PRs loads the list once, from the hub", called("open_prs").length === 1 && $$("[data-pr]").length === 3);
-  check("a PR card shows its number, title, author, size, age and state", (() => { const c = $$("[data-pr]")[0].textContent; return c.includes("lighthouse#10675") && c.includes("Update to consensus-specs") && c.includes("eserilev") && c.includes("+120 −4") && c.includes("1 h ago") && c.includes("needs review"); })());
-  check("a PR with an open review says so, and a draft says draft", $$("[data-pr]")[1].textContent.includes("review open") && $$("[data-pr]")[1].textContent.includes("draft"));
+  check("a PR card shows its number, title, author, size, age and state", (() => { const c = $$("[data-pr]")[0].textContent; return c.includes("lighthouse#10675") && c.includes("Update to consensus-specs") && c.includes("eserilev") && c.includes("+120 −4") && c.includes("1 h ago") && c.includes("Needs review"); })());
+  check("a PR with an open review says so, and a draft says draft", $$("[data-pr]")[1].textContent.includes("In review") && $$("[data-pr]")[1].textContent.includes("draft"));
   check("two repos give repo chips, by owner when they share a name", $$("[data-repo]").map((b) => b.textContent).join("|") === "All|sigp|ethereum-bounty");
   check("cards name the owner when two repos share a name", $$("[data-pr]")[0].textContent.includes("sigp/lighthouse#10675") && $$("[data-pr]")[2].textContent.includes("ethereum-bounty/lighthouse#12"));
   await tap('[data-repo="ethereum-bounty/lighthouse"]');
@@ -128,9 +142,9 @@
 
   // Reviews (42.4).
   await tap('[data-tab="reviews"]');
-  check("Reviews lists the open PR reviews, not local ones", $$("[data-openrev]").length === 1 && $(".card .t2").textContent.includes("2 steps · 1 reviewed"));
+  check("Reviews lists the open PR reviews, not local ones", $$("[data-openrev]").length === 1 && $(".card .t2").textContent.includes("1 of 2 steps reviewed"));
   await tap("[data-openrev]");
-  check("the overview shows the title, the counts, Claude's take and Go on at step 2", $(".m h1").textContent === "Fix redb backend bugs" && $(".m-take").textContent.includes("needs a change") && $(".m-take").textContent.includes("1 must") && $(".bar .gold").textContent === "Go on at step 2");
+  check("the overview shows the title, the counts, Claude's take and Continue at step 2", $(".m h1").textContent === "Fix redb backend bugs" && $(".m-take").textContent.includes("needs a change") && $(".m-take").textContent.includes("1 must") && $(".bar .gold").textContent === "Continue at step 2");
   await tap(".bar .gold");
   check("the step shows its place, title, text and question", $(".top").textContent.includes("Step 2 of 2") && $(".m h1").textContent.includes("keep errors") && $(".m-q").textContent.includes("Do we want to log it") && $$(".m h2").some((h) => h.textContent === "For you to decide"));
   check("your place goes to the hub, so the desktop opens there", called("review_step_seen").at(-1)?.[1].step === "s2");
@@ -179,7 +193,8 @@
   // The agent's screen is a chat, like the Claude app (42.5).
   check("the agent's screen is a chat from its session file", called("pane_chat").at(-1)?.[1].id === "p9" && $$(".m-msg").length === 4 && !$(".m-screen"));
   check("a code block indented under a list item is a code block", (() => { const m = $$(".m-msg.claude")[2]; const b = m?.querySelector(".m-block"); return b && b.textContent === "(basis_points * SLOT_DURATION_MS + BASIS_POINTS // 2) // BASIS_POINTS" && !m.textContent.includes("```"); })(), $$(".m-msg.claude")[2]?.innerHTML);
-  check("long inline code breaks only after / or :", (() => { const c = $$(".m-msg.claude")[2]?.querySelector("li code"); return c && c.innerHTML.includes("chain_spec.rs:<wbr>1058") && c.innerHTML.includes("core/<wbr>") && getComputedStyle(c).overflowWrap === "break-word"; })());
+  check("the code block sits in its list item, and the next item is still 2", (() => { const m = $$(".m-msg.claude")[2]; const lis = m ? [...m.querySelectorAll("ol > li")] : []; return m?.querySelectorAll("ol").length === 1 && lis.length === 2 && !!lis[0].querySelector(".m-block") && lis[1].textContent.startsWith("See"); })(), $$(".m-msg.claude")[2]?.innerHTML);
+  check("long inline code breaks only after / or :", (() => { const c = [...($$(".m-msg.claude")[2]?.querySelectorAll("li code") || [])].find((x) => !x.closest("pre")); return c && c.innerHTML.includes("chain_spec.rs:<wbr>1058") && c.innerHTML.includes("core/<wbr>") && getComputedStyle(c).overflowWrap === "break-word"; })());
   check("your message is a bubble on the right", (() => { const y = $(".m-msg.you"); return y && y.querySelector(".m-bub") && y.getBoundingClientRect().right > window.innerWidth - 30 && y.getBoundingClientRect().left > 40; })());
   check("Claude's text is markdown: a list, bold, and a code block that scrolls sideways", (() => { const c = $$(".m-msg.claude")[0]; const b = c.querySelector(".m-block"); return c.querySelectorAll("li").length === 2 && c.querySelector("li b") && b && getComputedStyle(b).overflowX === "auto" && b.scrollWidth > b.clientWidth; })());
   check("the page never scrolls sideways", document.documentElement.scrollWidth <= window.innerWidth && $(".m-stream").scrollWidth <= $(".m-stream").clientWidth + 1);
@@ -198,7 +213,7 @@
   await wait(80);
   check("#agent/<id>/top opens the chat at its start", $(".m-who")?.textContent.includes("#10566 fix") && $(".m-stream").scrollTop === 0);
   history.replaceState(null, "", location.pathname);
-  check("older messages are counted", $(".m-older")?.textContent.includes("3 older messages"));
+  check("older messages are counted", $(".m-older")?.textContent.includes("3 earlier messages"));
   check("text from the agent is never markup", !$(".m-stream img") && window.__x === undefined && $$(".m-msg.claude")[1].textContent.includes("<img"));
   check("no terminal frame on the chat", !/[─━]{3}/.test($(".m-stream").textContent) && !$(".m-stream").textContent.includes("❯") && !$(".m-stream").textContent.includes("auto mode"));
   check("the composer is a rounded field with a round send arrow inside", (() => { const f = $(".m-field"); const b = $(".m-send"); return f && f.contains(b) && parseFloat(getComputedStyle(f).borderRadius) >= 18 && Math.round(b.getBoundingClientRect().width) === 34 && getComputedStyle(b).borderRadius === "50%"; })());
@@ -229,7 +244,7 @@
   p9.tail = ["\x1b[38;5;244m" + "─".repeat(90), "\x1b[39m❯\xa0Fix this review note on PR #10566, src/a.rs:7:", "  the LevelDB path. Then run the tests.", "\x1b[38;5;244m" + "─".repeat(90), "  \x1b[38;5;220m⏵⏵\x1b[39m auto mode on"];
   emit("panes", panes);
   await wait(20);
-  check("a task that waits in the prompt is a card with its text", $(".m-wait")?.textContent.includes("A task waits in its prompt") && $(".m-wait .m-bub").textContent.includes("Fix this review note on PR #10566") && $(".m-wait .m-bub").textContent.includes("Then run the tests.") && !$(".m-wait").textContent.includes("auto mode"));
+  check("a task that waits in the prompt is a card with its text", $(".m-wait")?.textContent.includes("Typed in its prompt, not sent yet") && $(".m-wait .m-bub").textContent.includes("Fix this review note on PR #10566") && $(".m-wait .m-bub").textContent.includes("Then run the tests.") && !$(".m-wait").textContent.includes("auto mode"));
   await tap(".m-wait [data-sayenter]");
   check("Send it presses Enter only", called("pane_say").at(-1)?.[1].text === "" && called("pane_say").at(-1)[1].id === "p9");
   p9.lamp = "working";
@@ -264,6 +279,21 @@
   check("the ✕ is a fixed round button", (() => { const b = $(".m-wide"); const r = b.getBoundingClientRect(); return b.textContent === "✕" && Math.round(r.width) === 30 && Math.round(r.height) === 30; })());
   check("Expand shows only the lines, unwrapped", $(".m").classList.contains("wide") && getComputedStyle($(".row .tx")).whiteSpace === "pre" && getComputedStyle($(".m .bar")).display === "none" && getComputedStyle($(".m h1")).display === "none");
   check("the wide view keeps the page from scrolling sideways", document.documentElement.scrollWidth <= window.innerWidth);
+  {
+    // Scrolled to the end, every row is as wide as the longest line, so the green
+    // and red reach the end; the gutter stays at the left.
+    const b = $(".m .body");
+    const ln0 = $(".row .ln").getBoundingClientRect().left;
+    b.scrollLeft = 1e6;
+    await wait(30);
+    const rs = $$(".row");
+    const widest = Math.max(...rs.map((x) => x.querySelector(".tx").getBoundingClientRect().right));
+    check("wide rows span the whole scroll width, all the same width", b.scrollLeft > 100 && rs.every((x) => Math.abs(x.getBoundingClientRect().width - rs[0].getBoundingClientRect().width) < 1 && x.getBoundingClientRect().right >= widest - 1), [b.scrollLeft, widest, rs.map((x) => Math.round(x.getBoundingClientRect().right)).slice(0, 4)]);
+    check("the add and del rows keep their colour at the end of the scroll", (() => { const a = $(".row.add"); const r = a.getBoundingClientRect(); return r.right >= b.getBoundingClientRect().right - 1 && getComputedStyle(a).backgroundColor !== "rgba(0, 0, 0, 0)"; })());
+    check("the gutter stays at the left when scrolled", rs.every((x) => Math.abs(x.querySelector(".ln").getBoundingClientRect().left - ln0) < 1) && getComputedStyle($(".row.add .ln")).backgroundColor === getComputedStyle($(".row.add")).backgroundColor);
+    check("the file bar stays in view when scrolled", (() => { const f = $(".code .fh").getBoundingClientRect(); return f.left >= -1 && f.right <= window.innerWidth + 1; })());
+    b.scrollLeft = 0;
+  }
   await tap(".m-wide");
   check("✕ closes the wide view", !$(".m").classList.contains("wide") && getComputedStyle($(".row .tx")).whiteSpace === "pre-wrap");
   history.replaceState(null, "", location.pathname);
@@ -303,6 +333,9 @@
   location.hash = "#review/r1";
   await wait(60);
   check("#review/<id> opens the overview", $(".m h1")?.textContent === "Fix redb backend bugs" && !$(".top").textContent.includes("Step"));
+  location.hash = "#review/10566/2";
+  await wait(60);
+  check("#review/<PR number>/<n> opens that step too", $(".top").textContent.includes("Step 2 of 2"));
   location.hash = "#reviews";
   await wait(60);
   check("#reviews opens the tab", $(".tabs [aria-current]")?.textContent.includes("Reviews"));
@@ -316,17 +349,57 @@
   await tap('[data-permit][data-allow="1"]');
   check("Allow answers the permit", called("permit_answer").at(-1)?.[1].permit === "p61-1" && called("permit_answer").at(-1)[1].allow === true);
   await tap('[data-agent="p7"]');
-  check("you can write while it works: the message waits", !$("[data-say]").disabled && $("[data-say]").placeholder.includes("when the agent is done"));
+  await wait(40);
+  check("you can write while it works, to the agent by name", !$("[data-say]").disabled && $("[data-say]").placeholder === "Message backfill");
+  check("an empty field is one line high", $("[data-say]").getBoundingClientRect().height < 40, $("[data-say]").getBoundingClientRect().height);
+  // Tools: three or more in a row fold into one row; the running one stays out.
+  check("4 done tools in a row fold into one row that says so", (() => { const f = $(".m-tools"); return f && !f.open && f.querySelector(":scope > summary").textContent.includes("Used 4 tools · 1 failed") && f.classList.contains("err"); })());
+  check("the running tool stays in sight, out of the fold", (() => { const r = $(".m-tool.run"); return r && !r.closest(".m-toolrun") && r.textContent.includes("Step e runs"); })());
+  check("in the fold, each tool keeps its own mark", (() => { const ok = $(".m-toolrun .m-tool.ok .m-ti"); return ok && getComputedStyle(ok).color !== getComputedStyle($(".m-toolrun .m-tool.err .m-ti")).color; })());
+  $(".m-tools > summary").click();
+  await wait(20);
+  check("a tap opens the fold: the 4 tools", $(".m-tools").open && $$(".m-toolrun > .m-tool").length === 4);
   $("[data-say]").value = "And then run clippy.";
   $("[data-say]").dispatchEvent(new Event("input", { bubbles: true }));
   await tap("[data-saysend]");
-  check("a message to a working agent shows as waiting until it is done", called("pane_say").at(-1)?.[1].text === "And then run clippy." && $(".m-msg.queued")?.textContent.includes("And then run clippy.") && $(".m-msg.queued .m-q")?.textContent === "Waits until it is done");
+  check("a message to a working agent shows as waiting until it stops", called("pane_say").at(-1)?.[1].text === "And then run clippy." && $(".m-msg.queued")?.textContent.includes("And then run clippy.") && $(".m-msg.queued .m-q")?.textContent === "Sends when it stops" && $("[data-say]").value === "");
+  check("the open fold stays open when the chat paints again", $(".m-tools")?.open);
+  // A hub from before the wait says no: the text stays, and goes in when the agent waits.
+  oldHub = true;
+  const n0 = called("pane_say").length;
+  $("[data-say]").value = "Then fmt.";
+  $("[data-say]").dispatchEvent(new Event("input", { bubbles: true }));
+  await tap("[data-saysend]");
+  check("a no from the hub keeps your text, and says it sends when the agent stops", $("[data-say]").value === "Then fmt." && $(".m-pend")?.textContent.includes("Sends when it stops") && !/working/i.test($(".undo")?.textContent || "") && $("[data-saysend]").disabled, [$("[data-say]").value, $(".m-pend")?.textContent, $(".undo")?.textContent, $("[data-saysend]").disabled]);
+  const p7 = panes.find((x) => x.id === "p7");
+  p7.lamp = "turn";
+  emit("panes", panes);
+  await wait(40);
+  check("it goes in by itself when the agent waits, and the field clears", called("pane_say").length === n0 + 2 && called("pane_say").at(-1)[1].text === "Then fmt." && $("[data-say]").value === "" && !$(".m-pend"));
+  oldHub = false;
+  p7.lamp = "working";
+  emit("panes", panes);
   await tap('[data-go="agents"]');
   // You (42.6).
   await tap('[data-tab="you"]');
   check("You shows the hub", $(".body").textContent.includes("archlinux") && $(".body").textContent.includes("Linked"));
   ui.setHub({ linked: false, seen: "2 min ago" });
-  check("a lost link shows grey with last seen", !$(".hub .dot.on") && $(".hub").textContent.includes("last seen 2 min ago"));
+  check("a lost link shows grey, says Offline, and a strip says when it was last seen", !$(".hub .dot.on") && $(".hub").textContent.includes("Offline") && $(".m-offline")?.textContent.includes("Last seen 2 min ago"));
+  {
+    const n = called("panes").length;
+    emit("link", { up: true });
+    await wait(40);
+    check("the link back up drops the strip and loads the agents again", !$(".m-offline") && !!$(".hub .dot.on") && called("panes").length > n);
+    emit("link", { up: false });
+    await wait(20);
+    check("a link event that goes down shows the strip at once", !!$(".m-offline"));
+    emit("link", { up: true });
+    await wait(40);
+  }
+  await tap("[data-unpair]");
+  check("Remove this phone asks first, and does nothing yet", $(".sheet h3")?.textContent === "Remove this phone?" && !!$(".sheet [data-unpairok]") && !unpaired);
+  await tap(".sheet [data-close]");
+  check("Cancel keeps the phone", !$(".sheet") && !unpaired);
   // The look: System, Light or Dark, kept on this phone.
   check("the look is System at first", $('button[data-theme="system"]').getAttribute("aria-checked") === "true" && $(".m").dataset.theme === "system");
   await tap('button[data-theme="light"]');
@@ -364,6 +437,8 @@
   pre.id = "__results";
   pre.textContent = JSON.stringify(results);
   (window.parent !== window ? window.parent.document.body : document.body).appendChild(pre);
+  // In a browser with no --dump-dom (Safari in the iOS simulator), ?post on the page sends them.
+  if ((window.parent !== window ? window.parent.location.search : location.search).includes("post")) fetch("/results", { method: "POST", body: pre.textContent }).catch(() => {});
 })();
 window.__errors = [];
 window.addEventListener("error", (e) => window.__errors.push(String(e.message)));
