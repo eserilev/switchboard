@@ -34,6 +34,8 @@
 .m * { box-sizing: border-box; }
 .m button { font: inherit; color: inherit; }
 .m code, .m .m-mono { font-family: var(--mono); font-size: 13px; }
+/* Code shows the characters as typed: no -> drawn as an arrow. */
+.m code, .m pre, .m .code, .m .m-mono { font-variant-ligatures: none; }
 .m h1 { margin: 0; font-size: 26px; font-weight: 700; line-height: 1.2; }
 .m h2 { margin: 14px 8px 6px; font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--dim); }
 .m .top { padding: 14px 18px 8px; display: flex; align-items: center; gap: 10px; }
