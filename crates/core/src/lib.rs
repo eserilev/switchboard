@@ -51,6 +51,7 @@ pub mod tmux;
 pub mod today;
 pub mod today_issues;
 pub mod today_notes;
+pub mod today_sweep;
 
 /// Seconds since the Unix epoch.
 pub fn now() -> u64 {

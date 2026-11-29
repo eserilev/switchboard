@@ -233,15 +233,16 @@
       return;
     }
     el.innerHTML = `<header class="head tdbar"><h1 class="htitle">Today</h1>${modes}<div class="tdjobs" role="tablist" aria-label="Jobs">${tabs}</div><span class="sp"></span>
-        <span class="tdmeta">${meta}</span><button class="btn" type="button" id="tdrefresh" title="Refresh from GitHub"${v.refreshing ? " disabled" : ""}>Refresh</button></header>
+        <span class="tdmeta">${meta}</span><button class="btn" type="button" id="tdsweep" title="Look on GitHub for rows and tasks that are already done, and mark them Done"${v.sweeping ? " disabled" : ""}>${v.sweeping ? "Checking…" : "Check what's done"}</button><button class="btn" type="button" id="tdrefresh" title="Refresh from GitHub"${v.refreshing ? " disabled" : ""}>Refresh</button></header>
       <div class="tdbody">
         <div class="tdmain" tabindex="-1">
           <div class="tdprog"><span>${doneToday} of ${total} done today</span><i style="--p:${pct}%"></i></div>
           ${v.since ? `<p class="tdsince"><b>Since you last looked:</b> ${esc(v.since)}</p>` : ""}
+          ${v.sweeping ? `<p class="tdsweep tdbusy">Claude is checking which rows and tasks are already done…</p>` : v.sweep_note ? `<p class="tdsweep">${esc(v.sweep_note)}</p>` : ""}
           ${v.error ? `<div class="tderr" role="alert">${esc(v.error)}</div>` : ""}
           ${tell}
           ${sections}${empty}
-          ${fold("Done", v.done, (i) => `done ${ago(i.done_at)}`)}${fold("Later", v.later, (i) => `back ${when(i.later_until)}`)}${fold("Hidden by your notes", v.hidden || [], (i) => i.claude?.why || "", false)}${notesFold}
+          ${fold("Done", v.done, (i) => { const why = v.done_why?.[`${i.repo.toLowerCase()}#${i.number}`]; return why ? `${why} · ${ago(i.done_at)}` : `done ${ago(i.done_at)}`; })}${fold("Later", v.later, (i) => `back ${when(i.later_until)}`)}${fold("Hidden by your notes", v.hidden || [], (i) => i.claude?.why || "", false)}${notesFold}
         </div>
         <aside class="tdpanel" aria-label="The selected item">${panelHTML(byKey(D.sel))}</aside>
       </div>
@@ -526,6 +527,7 @@
     if (ja) return jobAct(ja.dataset.jact, D.menu);
     if (D.menu) { D.menu = null; draw(); }
     if (e.target.closest("#tdrefresh")) { call("today_refresh").catch(() => {}); D.v.refreshing = true; draw(); return; }
+    if (e.target.closest("#tdsweep")) { call("today_sweep").catch(toast); D.v.sweeping = true; draw(); return; }
     const md = e.target.closest("[data-mode]");
     if (md) { D.mode = md.dataset.mode; save("mode", D.mode); draw(); return refresh(); }
     const ba = e.target.closest("[data-bact]");

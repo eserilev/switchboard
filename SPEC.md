@@ -3158,6 +3158,18 @@ A job with both kinds of repo shows both sets of sections: the code sections fir
 - The config write keeps comments and other keys, and Remove keeps the repo rules.
 - Window checks: the + tab, the form with the repo check, the guess of Kind, Add job, the new tab with its sections, Edit and Remove.
 
+### 39.14 Check what is already done
+
+Some rows can not leave the list on their own: an issue that asked you long ago, a report with no owner, a thread that waits on the team. GitHub's state does not say they are done, but often they are: a PR fixed it, you answered it, or it was closed. Today checks them.
+
+- **What it reads.** The rows of For you, Needs triage and Waiting on the team that show now (not Done, not Later), at most 60 a run, and your open tasks with GitHub links. For each issue or PR, one GraphQL query (`today_sweep::query`): its state and why it closed, the newest comments, and the PRs that name it (mentions, "Fixes #…", linked PRs), with their state.
+- **Sure cases need no Claude.** A closed issue or a closed or merged PR: Done, with "Closed: #9811 fixed it.", "Closed as not planned." or "It was closed.".
+- **The rest, only with a hint.** An open row goes to Claude only when a merged PR names it, or you wrote after it asked you and nobody wrote after you. One `claude -p` run (no tools) for all of them gets the row, its Today line and the evidence, and says which are clearly done, with one plain sentence each. A PR that only mentions it, or an open PR, is not enough; when Claude is not sure, the row stays.
+- **Done like yours.** A row it marks is Done at its newest event, so news brings it back as with your own Done. The Done list shows the reason ("Claude: #9811 merged and adds this."). Your own Done or Undo of the row drops the reason.
+- **Tasks.** A task whose GitHub links are all merged or closed moves to done, and its notes get "Done by Switchboard: #10510 merged.". A task with an open link, or with no links, stays.
+- **When.** After each refresh, at most once an hour, and it skips a row whose newest event it already read. **Check what's done** in the bar runs it now over every row. The line under the progress bar says what it found ("Found 2 rows were done and 1 task is done. See Done.") or that nothing more is done.
+- `today_sweep` is a command of the `ask` class (41.7). The reasons live in the setting `today.done_why`, the rows read in `today.swept`.
+
 ## 40. Messages between agents
 
 An agent sends a message to another agent, on the same machine or on the other one (your computer and the server). The message lands with no click from you: at the end of the receiver's turn, or at once when it is idle. You chose this over a click for each message, knowing that an agent that reads hostile text (a PR, an issue) can steer another one. The limits in 40.6 stop a loop; they do not stop a single bad message.

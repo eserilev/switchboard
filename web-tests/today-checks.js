@@ -18,7 +18,8 @@
     job: "Everything", jobs: [{ name: "Everything", count: 3 }], repos: [], many_repos: false,
     sections: [sec("mine", "Your PRs", [it(1, "mine", "Rebase: it conflicts.")]), sec("ci", "CI failing", [it(2, "ci", "Fix CI: `lint` fails.")]),
       sec("reviews", "Reviews", [it(3, "reviews", "Review asked of you 2 days ago.")]), sec("pool", "Open to review", pool), sec("changed", "What changed", [])],
-    done: [], later: [], hidden: [], notes: [], login: "me", updated: Math.floor(Date.now() / 1000), refreshing: false, error: null, loaded: true,
+    done: [it(77, "assigned", "jimmy asked you 391 days ago.", { done_at: Math.floor(Date.now() / 1000) - 60 })], later: [], hidden: [], notes: [], login: "me",
+    done_why: { "sigp/lighthouse#77": "Claude: #9811 merged and adds this." }, sweeping: false, sweep_note: "Found 1 row was done. See Done.", updated: Math.floor(Date.now() / 1000), refreshing: false, error: null, loaded: true,
   };
   const card = (n, group, extra = {}) => ({ repo: "sigp/lighthouse", number: n, title: `PR ${n}`, url: `https://github.com/sigp/lighthouse/pull/${n}`, group, draft: group === "draft", size: 40, age_days: 3, quiet_days: 1,
     ci: "passing", failing: [], conflict: false, decision: "", approved_by: [], changes_by: [], requested: [], open_threads: 0, in_queue: false, todo: [], detail: [], review: null, ...extra });
@@ -38,7 +39,15 @@
     check("CI failing has its own section, after Your PRs", heads.startsWith("Your PRs 1|CI failing 1|Reviews 1"), heads);
     check("Open to review lists every PR, with no cap", heads.includes("Open to review 40") && all('#view-today [aria-label="Open to review"] .tdrow').length === 40, heads);
     check("the rail count takes CI failing but not Open to review", window.SBToday.count() === 3, window.SBToday.count());
-    check("the view tabs are To do and My open PRs", all("#view-today .tdmodes button").map((b) => b.textContent.trim()).join("|") === "To do|My open PRs" && $('#view-today [data-mode="list"]').getAttribute("aria-selected") === "true");
+    check("the last check says what it found", $(".tdsweep")?.textContent === "Found 1 row was done. See Done.");
+    check("a row Claude marked done says why in Done", $('[data-fold="Done"]')?.textContent.includes("Claude: #9811 merged and adds this."), $('[data-fold="Done"]')?.textContent);
+    $("#tdsweep").click();
+    await upto(() => called("today_sweep").length);
+    check("Check what's done asks the hub, and says it is checking", called("today_sweep").length === 1 && $("#tdsweep").disabled && $("#tdsweep").textContent === "Checking…" && $(".tdsweep").textContent.includes("Claude is checking"));
+    T.answers.today = { ...T.answers.today, sweeping: false };
+    window.SBToday.draw();
+    await upto(() => !$("#tdsweep").disabled);
+        check("the view tabs are To do and My open PRs", all("#view-today .tdmodes button").map((b) => b.textContent.trim()).join("|") === "To do|My open PRs" && $('#view-today [data-mode="list"]').getAttribute("aria-selected") === "true");
 
     $('#view-today [data-mode="board"]').click();
     await upto(() => $("#view-today .bdcard"));

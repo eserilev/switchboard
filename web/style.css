@@ -897,6 +897,7 @@ body.rail-wide .nav svg { width: 16px; height: 16px; }
 /* ---------- Today (SPEC 38) ---------- */
 .today { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; overflow: hidden; }
 .tdbar { gap: 14px; }
+.tdsweep { margin: 0 0 10px; color: var(--muted); }
 /* Today's two views: the list (To do) and the board of your open PRs. */
 .tdmodes { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
 .tdmodes button { padding: 5px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--soft); font: 600 12px/1 var(--body); cursor: pointer; white-space: nowrap; }

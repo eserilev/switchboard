@@ -54,7 +54,21 @@ pub struct TodayState {
     judge_error: Option<String>,
     /// The saved list was read from disk once.
     restored: bool,
+    /// Check what is already done (39.14) runs now.
+    sweeping: bool,
+    /// When it last ran, and what it did in words.
+    swept_at: Option<u64>,
+    sweep_note: Option<String>,
 }
+
+/// The settings of Check what is already done: why each row it marked Done is done,
+/// and the last event of each row it read, so an unchanged row is not read again.
+const DONE_WHY_KEY: &str = "today.done_why";
+const SWEPT_KEY: &str = "today.swept";
+/// At most this many rows are read in one run, and a run on its own after a
+/// refresh waits this long after the last one.
+const SWEEP_MAX: usize = 60;
+const SWEEP_EVERY: u64 = 3600;
 
 /// `YYYY-MM-DD` of a time, for a GitHub search.
 pub fn ymd(secs: u64) -> String {
@@ -323,6 +337,7 @@ impl Hub {
             }
             hub.sink.emit("today", json!({ "refreshing": false }));
             hub.today_judge();
+            hub.today_sweep(false);
         });
         if spawned.is_err() {
             self.today.lock().unwrap().running = false;
@@ -602,6 +617,13 @@ impl Hub {
             o.insert("judging".into(), json!(judging));
             o.insert("judge_error".into(), json!(judge_error));
             o.insert("reply".into(), json!(reply));
+            let (sweeping, note) = {
+                let st = self.today.lock().unwrap();
+                (st.sweeping, st.sweep_note.clone())
+            };
+            o.insert("sweeping".into(), json!(sweeping));
+            o.insert("sweep_note".into(), json!(note));
+            o.insert("done_why".into(), json!(self.today_done_why()));
         }
         Ok(out)
     }
@@ -675,6 +697,8 @@ impl Hub {
             .map(|i| i.last_event)
             .max();
         let seen = if on { Seen { done_at: Some(now()), done_event: event, later_until: None } } else { Seen::default() };
+        // Your own Done or Undo takes the place of Claude's reason.
+        self.today_why_set(repo, number, None);
         let store = self.store.lock().unwrap();
         store.today_set(repo, Self::today_key(number, changed), &seen).map_err(|e| e.to_string())?;
         // A What changed row that the Done of its PR hid: the undo takes that one too.
@@ -805,6 +829,201 @@ impl Hub {
             text.push_str(&format!("\nNote: {e}\n"));
         }
         json!({ "ok": true, "job": job, "text": text })
+    }
+}
+
+// ---------- Check what is already done (39.14) ----------
+
+impl Hub {
+    /// Why each row that Check what is already done marked is done, by `repo#n`.
+    pub fn today_done_why(&self) -> std::collections::HashMap<String, String> {
+        let raw = self.store.lock().unwrap().get(DONE_WHY_KEY).ok().flatten();
+        raw.and_then(|r| serde_json::from_str(&r).ok()).unwrap_or_default()
+    }
+
+    fn today_why_set(&self, repo: &str, number: u64, why: Option<&str>) {
+        let mut all = self.today_done_why();
+        let k = crate::today_sweep::key(repo, number);
+        let changed = match why {
+            Some(w) => all.insert(k, w.to_owned()).as_deref() != Some(w),
+            None => all.remove(&k).is_some(),
+        };
+        if changed {
+            if let Ok(v) = serde_json::to_string(&all) {
+                let _ = self.store.lock().unwrap().set(DONE_WHY_KEY, &v);
+            }
+        }
+    }
+
+    /// Starts a run in its own thread. On its own (`force` false) it runs at most once
+    /// an hour; the button runs it now and reads every row again.
+    pub fn today_sweep(&self, force: bool) {
+        {
+            let mut st = self.today.lock().unwrap();
+            if st.sweeping || st.data.is_none() || st.me.is_none() {
+                return;
+            }
+            if !force && st.swept_at.is_some_and(|t| now().saturating_sub(t) < SWEEP_EVERY) {
+                return;
+            }
+            st.sweeping = true;
+        }
+        self.sink.emit("today", json!({ "refreshing": self.today.lock().unwrap().running }));
+        let me = self.me.clone();
+        let spawned = std::thread::Builder::new().name("sb-today-sweep".into()).spawn(move || {
+            let Some(hub) = me.upgrade() else { return };
+            let t0 = std::time::Instant::now();
+            let got = hub.today_sweep_once(force);
+            tracing::info!(target: "sb::today", ms = t0.elapsed().as_millis() as u64, ok = got.is_ok(), "checked what is done");
+            {
+                let mut st = hub.today.lock().unwrap();
+                st.sweeping = false;
+                st.swept_at = Some(now());
+                st.sweep_note = Some(match got {
+                    Ok(note) => note,
+                    Err(e) => format!("Check what is done failed: {e}"),
+                });
+            }
+            hub.sink.emit("today", json!({ "refreshing": hub.today.lock().unwrap().running }));
+        });
+        if spawned.is_err() {
+            self.today.lock().unwrap().sweeping = false;
+        }
+    }
+
+    pub fn today_sweep_now(&self) -> Res<()> {
+        self.today_sweep(true);
+        Ok(())
+    }
+
+    /// One run: the rows GitHub can not clear by itself, then your open tasks.
+    fn today_sweep_once(&self, force: bool) -> Res<String> {
+        use crate::today_sweep as sw;
+        let cfg = self.config().today;
+        let (data, breaks, me) = {
+            let st = self.today.lock().unwrap();
+            (st.data.clone(), st.breaks.clone(), st.me.clone())
+        };
+        let me = me.ok_or("no GitHub login yet")?;
+        let items = self.today_raw(data, breaks, Some(me.clone()), &cfg);
+        let seen = self.store.lock().unwrap().today_seen().map_err(|e| e.to_string())?;
+        let swept: std::collections::HashMap<String, u64> =
+            self.store.lock().unwrap().get(SWEPT_KEY).ok().flatten().and_then(|r| serde_json::from_str(&r).ok()).unwrap_or_default();
+        let open_now = |i: &Item| {
+            let st = seen.get(&today::key(i)).cloned().unwrap_or_default();
+            st.done_at.is_none_or(|d| i.last_event > st.done_event.unwrap_or(d)) && st.later_until.is_none_or(|u| u <= now())
+        };
+        let rows: Vec<Item> = items
+            .into_iter()
+            .filter(|i| matches!(i.section, today::Section::Assigned | today::Section::Triage | today::Section::Waiting))
+            .filter(open_now)
+            .filter(|i| force || swept.get(&sw::key(&i.repo, i.number)) != Some(&i.last_event))
+            .take(SWEEP_MAX)
+            .collect();
+        // Your open tasks with GitHub links.
+        let tasks: Vec<crate::tasks::Task> = self.tasks()?.tasks.into_iter().filter(|t| t.status != "done" && t.deleted.is_none()).collect();
+        let task_links: Vec<(String, Vec<(String, u64)>)> =
+            tasks.iter().map(|t| (t.id.clone(), t.links.iter().filter_map(|l| sw::link_of(l)).collect::<Vec<_>>())).filter(|(_, l)| !l.is_empty()).collect();
+        let mut wanted: Vec<(String, u64)> = rows.iter().map(|i| (i.repo.clone(), i.number)).collect();
+        for (_, links) in &task_links {
+            for l in links {
+                if !wanted.iter().any(|w| w.0.eq_ignore_ascii_case(&l.0) && w.1 == l.1) {
+                    wanted.push(l.clone());
+                }
+            }
+        }
+        let ev = self.today_evidence(&wanted, &me);
+        let found = |repo: &str, n: u64| ev.iter().find(|e| e.repo.eq_ignore_ascii_case(repo) && e.number == n);
+        // The sure ones: closed or merged.
+        let mut marked: Vec<(Item, String)> = vec![];
+        let mut ask: Vec<(&Item, &sw::Evidence)> = vec![];
+        for i in &rows {
+            let Some(e) = found(&i.repo, i.number) else { continue };
+            if let Some(why) = sw::sure(e) {
+                marked.push((i.clone(), why));
+            } else if sw::worth_asking(e, i.reasons.first().map(|r| r.at).unwrap_or(0)) {
+                ask.push((i, e));
+            }
+        }
+        // The rest that have a hint: one Claude run.
+        let mut error = None;
+        if !ask.is_empty() {
+            let asks: Vec<sw::Ask> = ask.iter().map(|(i, e)| sw::Ask { line: &i.line, asked: i.reasons.first().map(|r| r.at).unwrap_or(0), e }).collect();
+            match self.today_ask(&sw::prompt(&asks)).and_then(|t| sw::answer(&t, &asks)) {
+                Ok(done) => {
+                    for (k, why) in done {
+                        if let Some((i, _)) = ask.iter().find(|(i, _)| sw::key(&i.repo, i.number) == k) {
+                            marked.push(((*i).clone(), why));
+                        }
+                    }
+                }
+                Err(e) => error = Some(e),
+            }
+        }
+        for (i, why) in &marked {
+            let s = Seen { done_at: Some(now()), done_event: Some(i.last_event), later_until: None };
+            self.store.lock().unwrap().today_set(&i.repo, today::key(i).1, &s).map_err(|e| e.to_string())?;
+            self.today_why_set(&i.repo, i.number, Some(&format!("Claude: {why}")));
+        }
+        // Remember what was read, so the next run on its own skips it.
+        let mut swept = swept;
+        for i in &rows {
+            if found(&i.repo, i.number).is_some() {
+                swept.insert(sw::key(&i.repo, i.number), i.last_event);
+            }
+        }
+        if let Ok(v) = serde_json::to_string(&swept) {
+            let _ = self.store.lock().unwrap().set(SWEPT_KEY, &v);
+        }
+        // Tasks whose links are all merged or closed.
+        let mut tasks_done = 0;
+        for (id, links) in &task_links {
+            let evs: Vec<sw::Evidence> = links.iter().filter_map(|(r, n)| found(r, *n).cloned()).collect();
+            let Some(note) = sw::task_done(links, &evs) else { continue };
+            let Some(t) = tasks.iter().find(|t| &t.id == id) else { continue };
+            let notes = if t.notes.trim().is_empty() { note } else { format!("{}\n\n{note}", t.notes.trim_end()) };
+            let fields = crate::tasks::TaskFields { title: t.title.clone(), notes, priority: t.priority.clone(), repo: t.repo.clone(), points: t.points, tags: t.tags.clone(), links: t.links.clone() };
+            if self.task_edit(id, fields).and_then(|_| self.task_status(id, "done", None)).is_ok() {
+                tasks_done += 1;
+            }
+        }
+        let mut parts = vec![];
+        if !marked.is_empty() {
+            parts.push(format!("{} {} done", marked.len(), if marked.len() == 1 { "row was" } else { "rows were" }));
+        }
+        if tasks_done > 0 {
+            parts.push(format!("{tasks_done} {} done", if tasks_done == 1 { "task is" } else { "tasks are" }));
+        }
+        let note = if parts.is_empty() { format!("Checked {} rows: nothing more is done.", rows.len()) } else { format!("Found {}. See Done.", parts.join(" and ")) };
+        match error {
+            Some(e) if marked.is_empty() => Err(e),
+            _ => Ok(note),
+        }
+    }
+
+    /// What GitHub says now about each issue or PR, 8 at a time. One that does not
+    /// load is left out.
+    fn today_evidence(&self, wanted: &[(String, u64)], me: &str) -> Vec<crate::today_sweep::Evidence> {
+        let gh = self.gh.read().unwrap().clone();
+        let mut out = vec![];
+        for chunk in wanted.chunks(8) {
+            let got: Vec<Option<crate::today_sweep::Evidence>> = std::thread::scope(|s| {
+                let hs: Vec<_> = chunk
+                    .iter()
+                    .map(|(repo, n)| {
+                        let gh = gh.clone();
+                        s.spawn(move || {
+                            let (o, name) = repo.split_once('/')?;
+                            let v = gh.graphql(crate::today_sweep::query(), json!({ "o": o, "n": name, "num": n })).ok()??;
+                            crate::today_sweep::parse(&v, repo, *n, me)
+                        })
+                    })
+                    .collect();
+                hs.into_iter().map(|h| h.join().ok().flatten()).collect()
+            });
+            out.extend(got.into_iter().flatten());
+        }
+        out
     }
 }
 
