@@ -9,7 +9,25 @@
   "use strict";
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   // A small markdown: paragraphs, **bold**, `code`. Everything else stays text.
-  const mdi = (s) => esc(s).replace(/`([^`]+)`/g, (_, c) => `<code>${c.replace(/([/:])/g, "$1<wbr>")}</code>`).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+  // PR links (the user's ask: every PR that a screen names opens on GitHub). GitHub
+  // URLs, owner/repo#123, and #123 when the screen knows its repo (`linkRepo`). Text
+  // inside <code> stays code. The input is HTML that esc made, so no tag comes from text.
+  let linkRepo = null;
+  const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+  const prUrl = (repo, n) => `https://github.com/${repo}/pull/${n}`;
+  const a = (href, text) => `<a class="ghpr" href="${href}">${text}</a>`;
+  function linkify(html) {
+    let inCode = 0;
+    return html.split(/(<[^>]+>)/).map((part) => {
+      if (part.startsWith("<")) { if (/^<code\b/.test(part)) inCode++; if (part === "</code>") inCode--; return part; }
+      if (inCode) return part;
+      return part
+        .replace(/https:\/\/github\.com\/[A-Za-z0-9_.\-/#?=&;%+]+/g, (u) => { const m = /^(.*?)((?:&[a-z]+;|[.,);:])*)$/.exec(u); return a(m[1], m[1]) + m[2]; })
+        .replace(/(^|[\s(\[])([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#(\d{1,7})\b/g, (m, pre, repo, n) => `${pre}${a(prUrl(repo, n), `${repo}#${n}`)}`)
+        .replace(/(^|[\s(\[,;])#(\d{1,7})\b/g, (m, pre, n) => (linkRepo ? `${pre}${a(prUrl(linkRepo, n), `#${n}`)}` : m));
+    }).join("");
+  }
+  const mdi = (s) => linkify(esc(s).replace(/`([^`]+)`/g, (_, c) => `<code>${c.replace(/([/:])/g, "$1<wbr>")}</code>`).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>"));
   const md = (s) => String(s ?? "").split(/\n\s*\n/).map((p) => `<p>${mdi(p.trim()).replace(/\n/g, "<br>")}</p>`).join("");
   const SEVS = ["must", "should", "nit", "question"];
   const noteKey = (sid, n) => `${sid}|${n.severity}|${n.file || ""}:${n.line || ""}|${n.text}`;
@@ -146,7 +164,7 @@
       const x = (S.prs?.prs || []).find((y) => `${y.repo}#${y.number}` === key);
       if (!x) return;
       if (x.review && review(x.review)) { S.view = { kind: "ov", id: x.review }; S.tab = "reviews"; draw(); return; }
-      S.sheet = { kind: "pr", html: `<h3>${esc(x.repo)}#${x.number}</h3><div class="t1">${esc(x.title)}</div><div class="t2">${esc(x.author)}${x.draft ? " · draft" : ""} · +${x.additions} −${x.deletions}${x.updated ? ` · updated ${esc(ago(x.updated))}` : ""}</div>
+      S.sheet = { kind: "pr", html: `<h3>${a(esc(x.url), `${esc(x.repo)}#${x.number}`)}</h3><div class="t1">${esc(x.title)}</div><div class="t2">${esc(x.author)}${x.draft ? " · draft" : ""} · +${x.additions} −${x.deletions}${x.updated ? ` · updated ${esc(ago(x.updated))}` : ""}</div>
         <div class="t2">Claude reads the PR on your computer and writes a step-by-step guide to it. This takes a few minutes.</div>
         <div class="row2"><button type="button" class="m-btn" data-close>Cancel</button><button type="button" class="m-btn gold" data-startrev="${esc(x.url)}">Start review</button></div>` };
       draw();
@@ -168,6 +186,7 @@
       return `<div class="prog" aria-hidden="true" style="grid-template-columns:repeat(${Math.max(ss.length, 1)},minmax(0,1fr))">${ss.map((s, i) => `<span class="${i === cur ? "cur" : checked(r, s.id) ? "ok" : ""}"></span>`).join("")}</div>`;
     }
     function overview(r) {
+      linkRepo = r.repo;
       const ss = steps(r);
       const ok = ss.filter((s) => checked(r, s.id)).length;
       const at = Math.max(0, ss.findIndex((s) => !checked(r, s.id)));
@@ -181,10 +200,11 @@
           ${take ? `<section class="m-take" aria-label="Claude on the PR"><div class="lbl">Claude on the PR${verdict ? ` · ${verdict}` : ""}</div><div class="m-what">${mdi(take.summary || "")}</div><div class="chips">${counts}</div></section>` : ""}
           <div class="m-steps">${ss.map((s, i) => `<button type="button" data-step="${i}" class="${checked(r, s.id) ? "done" : ""}${i === at && ok < ss.length ? " cur" : ""}"><span class="m-n">${checked(r, s.id) ? "✓" : i + 1}</span><span>${mdi(s.title)}</span></button>`).join("")}</div>`;
       const go = r.status !== "ready" ? "" : ok === ss.length ? `<button type="button" class="m-btn gold" data-finish>Finish review</button>` : `<button type="button" class="m-btn" data-finish>Finish</button><button type="button" class="m-btn gold" data-step="${at}" style="flex:2">${at ? `Continue at step ${at + 1}` : "Start at step 1"}</button>`;
-      return hubBar(`<span class="m-mono t2 m-ell">${esc(r.repo.split("/").pop())}#${r.number}${(r.round || 1) > 1 ? ` · round ${r.round}` : ""}</span>`, "reviews")
+      return hubBar(`<span class="m-mono t2 m-ell">${a(esc(r.url || prUrl(r.repo, r.number)), `${esc(r.repo.split("/").pop())}#${r.number}`)}${(r.round || 1) > 1 ? ` · round ${r.round}` : ""}</span>`, "reviews")
         + `<div class="body" style="padding:0 18px 16px"><h1>${esc(r.title)}</h1>${body}</div>${go ? `<div class="bar">${go}</div>` : ""}`;
     }
     function stepScreen(r, i) {
+      linkRepo = r.repo;
       const ss = steps(r);
       const s = ss[i];
       if (!s) return overview(r);
@@ -549,6 +569,9 @@
     // A name for the field's hint: one line, so the field stays one line high.
     const short = (t) => (t.length > 24 ? `${t.slice(0, 23).trimEnd()}…` : t);
     function agentScreen(p) {
+      // The chat's #123 means the PR of the agent's repo, when one repo has that name.
+      const full = [...new Set([...(S.prs?.repos || []), ...S.reviews.map((r) => r.repo)])].filter((r) => r.split("/").pop() === p.repo);
+      linkRepo = S.chat.get(p.id)?.repo || (full.length === 1 ? full[0] : null);
       const open = p.lamp !== "ended";
       if (!S.chat.has(p.id)) loadChat(p.id);
       const name = p.title || p.repo;
@@ -577,6 +600,7 @@
     function paintStream(first) {
       const el = root.querySelector("[data-stream]");
       const p = S.panes.find((x) => x.id === S.view?.id);
+      linkRepo = S.chat.get(p?.id)?.repo || linkRepo;
       if (!el || !p) return draw();
       const bottom = first || el.scrollHeight - el.scrollTop - el.clientHeight < 80;
       const open = new Set([...el.querySelectorAll("details[open]")].map((x) => x.dataset.k));
@@ -644,6 +668,7 @@
 
     // ---------- drawing and input ----------
     function screen() {
+      linkRepo = null;
       if (S.view?.kind === "ov") { const r = review(S.view.id); if (r) return overview(r); }
       if (S.view?.kind === "step") { const r = review(S.view.id); if (r) return stepScreen(r, S.view.i); }
       if (S.view?.kind === "agent") { const p = S.panes.find((x) => x.id === S.view.id); if (p) return agentScreen(p); }
@@ -683,6 +708,14 @@
     };
 
     root.addEventListener("click", (e) => {
+      const link = e.target.closest?.('a[href^="https://"]');
+      if (link) {
+        e.preventDefault();
+        e.stopPropagation();
+        const url = link.getAttribute("href");
+        Promise.resolve(call("open_url", { url })).catch(() => { try { window.open(url, "_blank", "noopener"); } catch (_) {} });
+        return;
+      }
       const t = e.target.closest("button, [data-go]");
       if (!t || t.disabled) {
         if (e.target.matches("[data-scrim]")) { S.sheet = null; draw(); }

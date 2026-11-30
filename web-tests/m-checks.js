@@ -61,7 +61,7 @@
       if (oldHub && busy) throw new Error("The agent is working. Send your message when it waits for you.");
       return { queued: busy };
     },
-    pane_chat: (a) => (a.id === "p9" && chatFile ? { session: true, more: 3, items: chat } : a.id === "p7" ? { session: true, more: 0, items: toolChat } : { session: false, items: [], more: 0 }),
+    pane_chat: (a) => (a.id === "p9" && chatFile ? { session: true, more: 3, items: chat, repo: "sigp/lighthouse" } : a.id === "p7" ? { session: true, more: 0, items: toolChat } : { session: false, items: [], more: 0 }),
   };
   let oldHub = false;
   let unpaired = false;
@@ -146,6 +146,7 @@
   await tap("[data-openrev]");
   check("the overview shows the title, the counts, Claude's take and Continue at step 2", $(".m h1").textContent === "Fix redb backend bugs" && $(".m-take").textContent.includes("needs a change") && $(".m-take").textContent.includes("1 must") && $(".bar .gold").textContent === "Continue at step 2");
   await tap(".bar .gold");
+  check("the review header's #N opens the PR on GitHub", $(".top a.ghpr")?.getAttribute("href") === "https://github.com/sigp/lighthouse/pull/10566" || $(".top a.ghpr")?.getAttribute("href") === R.url);
   check("the step shows its place, title, text and question", $(".top").textContent.includes("Step 2 of 2") && $(".m h1").textContent.includes("keep errors") && $(".m-q").textContent.includes("Do we want to log it") && $$(".m h2").some((h) => h.textContent === "For you to decide"));
   check("your place goes to the hub, so the desktop opens there", called("review_step_seen").at(-1)?.[1].step === "s2");
   await wait(60);
@@ -214,6 +215,21 @@
   check("#agent/<id>/top opens the chat at its start", $(".m-who")?.textContent.includes("#10566 fix") && $(".m-stream").scrollTop === 0);
   history.replaceState(null, "", location.pathname);
   check("older messages are counted", $(".m-older")?.textContent.includes("3 earlier messages"));
+  {
+    // PR links in the chat: owner/repo#n, #n of the agent's repo, and GitHub URLs; never inside code.
+    const c = ui.state.chat.get("p9");
+    c.items.push({ kind: "claude", text: "See sigp/lighthouse#10510, #10675 and https://github.com/sigp/lighthouse/pull/9811. Not `#42` in code.", at: 9 });
+    ui.state.chat.set("p9", { ...c });
+    emit("panes", panes);
+    await wait(20);
+    const links = $$(".m-msg.claude").at(-1).querySelectorAll("a.ghpr");
+    check("the chat links PRs: owner/repo#n, #n and GitHub URLs, not code", [...links].map((x) => x.getAttribute("href")).join(" ") === "https://github.com/sigp/lighthouse/pull/10510 https://github.com/sigp/lighthouse/pull/10675 https://github.com/sigp/lighthouse/pull/9811" && !$$(".m-msg.claude").at(-1).querySelector("code a"), [...links].map((x) => x.getAttribute("href")));
+    const n = called("open_url").length;
+    links[0].click();
+    await wait(20);
+    check("a tap on a PR link opens it through open_url, not in the app", called("open_url").length === n + 1 && called("open_url").at(-1)[1].url === "https://github.com/sigp/lighthouse/pull/10510" && location.href.startsWith("file:"));
+    c.items.pop();
+  }
   check("text from the agent is never markup", !$(".m-stream img") && window.__x === undefined && $$(".m-msg.claude")[1].textContent.includes("<img"));
   check("no terminal frame on the chat", !/[─━]{3}/.test($(".m-stream").textContent) && !$(".m-stream").textContent.includes("❯") && !$(".m-stream").textContent.includes("auto mode"));
   check("the composer is a rounded field with a round send arrow inside", (() => { const f = $(".m-field"); const b = $(".m-send"); return f && f.contains(b) && parseFloat(getComputedStyle(f).borderRadius) >= 18 && Math.round(b.getBoundingClientRect().width) === 34 && getComputedStyle(b).borderRadius === "50%"; })());

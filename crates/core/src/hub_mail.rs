@@ -288,7 +288,28 @@ impl Hub {
         };
         let text = crate::transcript::tail(&file).map_err(|e| e.to_string())?;
         let (items, more) = crate::transcript::items(&text);
-        Ok(json!({ "session": true, "items": items, "more": more, "waiting": self.said_waiting(id) }))
+        Ok(json!({ "session": true, "items": items, "more": more, "waiting": self.said_waiting(id), "repo": self.pane_github_repo(&tree) }))
+    }
+
+    /// The GitHub repo of an agent's folder, for its chat's `#123` links: a remote that
+    /// names a repo you follow on Today, else `upstream`, else `origin`.
+    fn pane_github_repo(&self, tree: &str) -> Option<String> {
+        let out = crate::repos::git(std::path::Path::new(tree), &["remote", "-v"]).ok()?;
+        let remotes: Vec<(String, String)> = out
+            .lines()
+            .filter_map(|l| {
+                let mut w = l.split_whitespace();
+                let (name, url) = (w.next()?, w.next()?);
+                Some((name.to_owned(), crate::base::github_repo(url)?))
+            })
+            .collect();
+        let followed = self.config().today.limit_repos();
+        remotes
+            .iter()
+            .find(|(_, r)| followed.iter().any(|f| f.eq_ignore_ascii_case(r)))
+            .or_else(|| remotes.iter().find(|(n, _)| n == "upstream"))
+            .or_else(|| remotes.iter().find(|(n, _)| n == "origin"))
+            .map(|(_, r)| r.clone())
     }
 
     /// `open_prs` (SPEC 42.2): the open PRs of the repos you follow, newest first,

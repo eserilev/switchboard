@@ -298,3 +298,4 @@ body.sbm-on > *:not(.m):not(:has(.m)) { display: none !important; }
 .m .m-foot { padding: 0 8px; margin-top: -2px; }
 /* A sheet is bg2: a draft in it needs its own ground to show. */
 .m .sheet .m-draft { background: var(--bg3); margin: 0; }
+.m a.ghpr { color: var(--gold); text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
