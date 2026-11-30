@@ -39,6 +39,10 @@ pub trait Sink: Send + Sync + 'static {
     fn output_to(&self, _win: Win, pane: &str, data: &[u8]) {
         self.output(pane, data)
     }
+    /// The windows that take a copy (`clip`): the trusted ones. A sink of one window has one.
+    fn clip_windows(&self) -> usize {
+        1
+    }
     /// [`Sink::reset`] for one window.
     fn reset_for(&self, _win: Win, pane: &str) {
         self.reset(pane)
@@ -821,6 +825,11 @@ impl Hub {
                 self.paths.sock().to_string_lossy().into_owned(),
             ),
         ];
+        // pbcopy, wl-copy, xclip and xsel copy to the clipboard of your window (SPEC 29.14).
+        match crate::clip::install(&self.paths.home.join("bin"), &self.sb) {
+            Ok(dir) => env.push(("PATH".to_owned(), crate::clip::path_with(&dir, std::env::var("PATH").ok().as_deref()))),
+            Err(err) => tracing::warn!(target: "sb::hub", %err, "copy shims"),
+        }
         if kind == "shell" {
             let shell = std::env::var("SHELL").unwrap_or_else(|_| "bash".into());
             return Ok((vec![shell], env));
@@ -2072,6 +2081,9 @@ impl Hub {
             let panes = self.panes.lock().unwrap();
             panes.iter().find(|p| p.row.id == id).map(|p| p.row.title.clone().unwrap_or_else(|| id.to_owned()))
         });
+        if self.sink.clip_windows() == 0 {
+            return Err("No Switchboard window is open to take the copy. Open the Switchboard app on your computer, then copy again.".into());
+        }
         tracing::info!(target: "sb::hub", pane, bytes = text.len(), "clip");
         self.sink.emit("clip", json!({ "who": who, "text": text }));
         Ok(())

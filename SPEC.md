@@ -1899,7 +1899,9 @@ You work on the server and on your computer, and switch between them with one cl
 - The tool `clipboard_copy(text)` (every agent pane, and the Ask pane) and `sb copy` (stdin) send text to the hub. The hub sends the event `clip` to each trusted window, and the window calls `clip_write` (29.11). So it works over ssh with no setup.
 - Up to 1 MB, with no control characters but newline, tab and return. A toast says who copied and shows the start of the text.
 - The event is not in the ring (41.8): a window that comes back never gets an old copy. A phone gets no `clip`. The log has the size, not the text.
-- With no open window that shows this machine, nothing is copied. The sender gets "sent", not "copied".
+- **The copy programs work too.** Every agent and shell pane gets `~/.switchboard/bin` first in `PATH`, with `pbcopy`, `wl-copy`, `xclip` and `xsel` that run `sb copy`. So an agent that copies by habit reaches your computer, over ssh and on a server with no display. A read (`xclip -o`, `xsel -o`) runs the real program, if there is one. A pane started before this gets it at `sb resume`.
+- A copy from either machine reaches the window, also while it shows the other machine (29.13).
+- With no Switchboard window open on the hub, the copy fails with a clear error: "No Switchboard window is open to take the copy". The SessionStart note tells each agent about the clipboard.
 
 ## 30. Work environment
 

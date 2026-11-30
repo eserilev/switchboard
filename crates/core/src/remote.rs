@@ -233,6 +233,10 @@ impl RemoteSink {
 }
 
 impl Sink for RemoteSink {
+    fn clip_windows(&self) -> usize {
+        self.all().iter().filter(|c| c.device.is_none()).count()
+    }
+
     fn emit(&self, event: &str, payload: Value) {
         let mut log = self.log.lock().unwrap();
         let boot = log.boot;

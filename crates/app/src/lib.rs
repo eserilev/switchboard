@@ -28,7 +28,7 @@ impl Sink for AppSink {
         if event == "pane" && payload["alert"] == true {
             self.alert(&payload);
         }
-        if self.shown() {
+        if self.shown() || event == "clip" {
             let _ = self.handle.emit(event, payload);
         } else if event == "pane" || event == "panes" {
             let _ = self.handle.emit(&format!("other_{event}"), payload);

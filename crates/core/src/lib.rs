@@ -2,6 +2,7 @@
 #![recursion_limit = "256"]
 
 pub mod cleanup;
+pub mod clip;
 pub mod base;
 pub mod chat;
 pub mod config;
