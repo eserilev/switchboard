@@ -26,3 +26,5 @@ tracing-appender = "0.2"
 # The phone (SPEC 41, 42): the camera reads the pairing QR code.
 [target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
 tauri-plugin-barcode-scanner = "2"
+# A link opens in Safari: a phone has no `open` program to run.
+tauri-plugin-opener = "2"

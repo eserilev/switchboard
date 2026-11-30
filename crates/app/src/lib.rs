@@ -428,11 +428,18 @@ fn note(name: &str, t0: std::time::Instant, out: &Res<Value>) {
 }
 
 /// Opens an http(s) link in the browser. It runs here, in remote mode too.
-fn open_url(url: &str) -> Res<()> {
+/// Only http and https links open.
+fn check_url(url: &str) -> Res<()> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return Err("only http and https links open".into());
     }
     tracing::info!(target: "sb::app", %url, "open link");
+    Ok(())
+}
+
+#[cfg(not(mobile))]
+fn open_url(url: &str) -> Res<()> {
+    check_url(url)?;
     #[cfg(target_os = "macos")]
     let opener = "open";
     #[cfg(not(target_os = "macos"))]
@@ -626,7 +633,18 @@ fn handle(invoke: tauri::ipc::Invoke) -> bool {
             log(&text("level"), &text("message"));
             invoke.resolver.resolve(Value::Null);
         }
-        "open_url" => invoke.resolver.respond(open_url(&text("url")).map(|_| Value::Null).map_err(Into::into)),
+        "open_url" => {
+            let url = text("url");
+            // A phone has no program to run: the opener plugin hands the link to iOS.
+            #[cfg(mobile)]
+            let r = check_url(&url).and_then(|_| {
+                use tauri_plugin_opener::OpenerExt;
+                webview.opener().open_url(&url, None::<&str>).map_err(|e| e.to_string())
+            });
+            #[cfg(not(mobile))]
+            let r = open_url(&url);
+            invoke.resolver.respond(r.map(|_| Value::Null).map_err(Into::into))
+        }
         // The handover on this computer (SPEC 38.2): the dry run, then the real one.
         "handover_check" | "handover_in" => {
             let remote = backend.shown_remote().is_some();
@@ -774,7 +792,7 @@ pub fn start() {
     ));
     let builder = tauri::Builder::default();
     #[cfg(mobile)]
-    let builder = builder.plugin(tauri_plugin_barcode_scanner::init());
+    let builder = builder.plugin(tauri_plugin_barcode_scanner::init()).plugin(tauri_plugin_opener::init());
     builder
         .setup(|app| {
             let paths = Paths::from_env();
