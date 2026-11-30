@@ -152,17 +152,48 @@ fn search_issues(gh: &dyn Gh, q: &str) -> Res<Vec<crate::today_issues::Issue>> {
     }
 }
 
-/// One search. A failed answer (a GitHub timeout, a cut-off reply) tries once
-/// more, for fewer PRs. A login or query error does not.
+/// The most PRs one search reads, page by page.
+const SEARCH_MAX: usize = 100;
+
+/// One search, page by page up to `SEARCH_MAX` PRs. A failed page (a GitHub
+/// timeout, a cut-off reply) tries once more for fewer PRs, from the same place,
+/// so a slow GitHub costs time, not PRs. A login or query error does not retry.
+/// When a later page fails, the PRs of the pages before it still count.
 fn search(gh: &dyn Gh, q: &str) -> Res<Vec<today::Pr>> {
-    let got = match gh.graphql(&today::search_query(), json!({ "q": q })) {
-        Err(e) if !e.contains("not logged in") && !e.starts_with("GitHub:") => gh.graphql(&today::search_query_of(10), json!({ "q": q })),
-        other => other,
-    };
-    match got? {
-        Some(data) => Ok(today::parse_search(&data)),
-        None => Ok(vec![]),
+    search_with(&|query: &str, vars: Value| gh.graphql(query, vars), q)
+}
+
+/// `search` with GitHub as a function, for the tests.
+fn search_with(gql: &dyn Fn(&str, Value) -> Res<Option<Value>>, q: &str) -> Res<Vec<today::Pr>> {
+    let mut out: Vec<today::Pr> = vec![];
+    let mut after: Option<String> = None;
+    let mut small = false;
+    while out.len() < SEARCH_MAX {
+        let vars = json!({ "q": q, "after": after });
+        let first = if small { gql(&today::search_query_of(10), vars.clone()) } else { gql(&today::search_query(), vars.clone()) };
+        let got = match first {
+            Err(e) if !small && !e.contains("not logged in") && !e.starts_with("GitHub:") => {
+                // GitHub stays slow for a while: the next pages ask for 10 too.
+                small = true;
+                gql(&today::search_query_of(10), vars)
+            }
+            other => other,
+        };
+        let data = match got {
+            Ok(Some(d)) => d,
+            Ok(None) => break,
+            Err(e) if out.is_empty() => return Err(e),
+            Err(_) => break,
+        };
+        let prs = today::parse_search(&data);
+        let empty = prs.is_empty();
+        out.extend(prs);
+        match today::next_page(&data) {
+            Some(c) if !empty => after = Some(c),
+            _ => break,
+        }
     }
+    Ok(out)
 }
 
 /// One refresh (SPEC 39.6): every search side by side, then the merges into the
@@ -1133,6 +1164,52 @@ mod tests {
         let items = today::items(&data, &[], &Ctx { cfg: &cfg, me: me.to_lowercase(), now: t });
         let v = today::view(&items, &cfg, EVERYTHING, &Default::default(), None, t);
         println!("{} ms, {} open, {} closed, error {err:?}\n{}", t0.elapsed().as_millis(), data.open.len(), data.closed.len(), today::text(&v, true));
+    }
+
+    /// GitHub with `total` PRs that times out on a page of more than 10.
+    fn paged(total: u64, calls: &std::sync::Mutex<Vec<String>>, query: &str, vars: Value) -> Res<Option<Value>> {
+        let n: u64 = query.split("first: ").nth(1).and_then(|r| r.split(',').next()).and_then(|x| x.trim().parse().ok()).unwrap();
+        calls.lock().unwrap().push(format!("{n}@{}", vars["after"]));
+        if n > 10 {
+            return Err("gh: HTTP 502: timeout".into());
+        }
+        let from: u64 = vars["after"].as_str().map(|c| c.parse().unwrap()).unwrap_or(0);
+        let to = (from + n).min(total);
+        let nodes: Vec<Value> = (from..to)
+            .map(|k| json!({ "number": k + 1, "title": "t", "url": "u", "state": "OPEN", "author": { "login": "me" }, "repository": { "nameWithOwner": "o/r" } }))
+            .collect();
+        Ok(Some(json!({ "search": { "nodes": nodes, "pageInfo": { "hasNextPage": to < total, "endCursor": to.to_string() } } })))
+    }
+
+    #[test]
+    fn a_slow_github_costs_pages_not_prs() {
+        // The fall back to a page of 10 once lost every PR after the 10th: 7 of 17.
+        let calls = std::sync::Mutex::new(vec![]);
+        let got = search_with(&|q: &str, v: Value| paged(17, &calls, q, v), "author:me").unwrap();
+        let nums: Vec<u64> = got.iter().map(|p| p.number).collect();
+        assert_eq!(nums, (1..=17).collect::<Vec<_>>());
+        assert_eq!(calls.lock().unwrap().len(), 3, "25 fails, then 10 and 10: {:?}", calls.lock().unwrap());
+        // A login error does not retry, and the first failed page is the error.
+        let e = search_with(&|_: &str, _: Value| Err("gh: not logged in".into()), "q").unwrap_err();
+        assert!(e.contains("not logged in"));
+        // A later page that fails keeps the pages before it.
+        let k = std::sync::Mutex::new(0);
+        let got = search_with(
+            &|q: &str, v: Value| {
+                let mut k = k.lock().unwrap();
+                *k += 1;
+                if *k > 2 {
+                    return Err("timeout".into());
+                }
+                paged(30, &std::sync::Mutex::new(vec![]), &q.replace("first: 25", "first: 10"), v)
+            },
+            "q",
+        )
+        .unwrap();
+        assert_eq!(got.len(), 20);
+        // No page info (an old fake, or the last page) reads one page.
+        let one = search_with(&|_: &str, _: Value| Ok(Some(json!({ "search": { "nodes": [] } }))), "q").unwrap();
+        assert!(one.is_empty());
     }
 
     #[test]

@@ -265,7 +265,16 @@ pub fn search_query() -> String {
 
 /// The same with `n` PRs: a retry after a GitHub timeout asks for fewer.
 pub fn search_query_of(n: u32) -> String {
-    format!("query($q: String!) {{ search(query: $q, type: ISSUE, first: {n}) {{ nodes {{ ... on PullRequest {{ {PR_FIELDS} }} }} }} }}")
+    format!("query($q: String!, $after: String) {{ search(query: $q, type: ISSUE, first: {n}, after: $after) {{ nodes {{ ... on PullRequest {{ {PR_FIELDS} }} }} pageInfo {{ hasNextPage endCursor }} }} }}")
+}
+
+/// The cursor of the next page of a search answer, or `None` on its last page.
+pub fn next_page(data: &Value) -> Option<String> {
+    let p = &data["search"]["pageInfo"];
+    if p["hasNextPage"].as_bool() != Some(true) {
+        return None;
+    }
+    p["endCursor"].as_str().map(str::to_owned)
 }
 
 /// One PR from a search node. `None` for a node that is not a PR.
