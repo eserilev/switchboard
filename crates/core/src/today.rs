@@ -130,17 +130,14 @@ impl TodayCfg {
         self.repos.iter().filter(|(k, r)| !r.areas.is_empty() && self.reads(k)).map(|(k, _)| k.clone()).collect()
     }
 
-    /// True when Today reads this repo: `only` is empty or holds it, or a job
-    /// names it (SPEC 39.13.1).
+    /// True when Today reads this repo: `only` holds it, or a job names it (SPEC
+    /// 39.13.1). Today reads no repo you did not pick: with none picked, it reads none.
     pub fn reads(&self, repo: &str) -> bool {
-        self.only.is_empty() || self.only.iter().any(|r| r.trim().eq_ignore_ascii_case(repo)) || self.jobs.values().any(|j| j.repos.iter().any(|r| r.trim().eq_ignore_ascii_case(repo)))
+        self.only.iter().any(|r| r.trim().eq_ignore_ascii_case(repo)) || self.jobs.values().any(|j| j.repos.iter().any(|r| r.trim().eq_ignore_ascii_case(repo)))
     }
 
-    /// The repos that the searches name with `only`: its own, and every job's.
+    /// The repos you picked: `only`, and every job's. Every search names them.
     pub fn limit_repos(&self) -> Vec<String> {
-        if self.only.is_empty() {
-            return vec![];
-        }
         let mut v: Vec<String> = self.only.iter().chain(self.jobs.values().flat_map(|j| j.repos.iter())).map(|r| r.trim().to_owned()).filter(|r| !r.is_empty()).collect();
         v.sort_by_key(|r| r.to_lowercase());
         v.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
@@ -1546,8 +1543,9 @@ mod tests {
     const DAY: u64 = 86400;
     const NOW: u64 = 1_800_000_000;
 
+    /// The repos the tests use: Today reads only the repos you pick.
     fn cfg() -> TodayCfg {
-        TodayCfg::default()
+        TodayCfg { only: ["o/r", "o/specs", "sigp/lighthouse", "sigp/core", "me/lighthouse"].map(String::from).to_vec(), ..TodayCfg::default() }
     }
 
     fn ctx(c: &TodayCfg) -> Ctx<'_> {
@@ -1792,6 +1790,7 @@ mod tests {
     #[test]
     fn what_changed_and_jobs() {
         let mut c = cfg();
+        c.only.push("a/b".into());
         c.jobs.insert("Dev".into(), JobCfg { repos: vec!["O/R".into()], ..Default::default() });
         let mut m = pr(50, "me");
         m.state = "MERGED".into();

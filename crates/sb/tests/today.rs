@@ -151,7 +151,7 @@ fn today_lists_ranks_and_hides() {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     let root = root.canonicalize().unwrap();
-    std::fs::write(root.join("config.toml"), "[today]\nuser = \"me\"\n\n[today.jobs.Work]\nrepos = [\"o/r\"]\n").unwrap();
+    std::fs::write(root.join("config.toml"), "[today]\nuser = \"me\"\nonly = [\"o/r\", \"x/y\"]\n\n[today.jobs.Work]\nrepos = [\"o/r\"]\n").unwrap();
     std::env::set_var("SB_HOME", &root);
     std::env::set_var("SB_TMUX_SOCKET", format!("sb-test-today-{}", std::process::id()));
     std::env::remove_var("SB_SOCK");
@@ -178,7 +178,7 @@ fn today_lists_ranks_and_hides() {
     assert_eq!(v["jobs"], json!([{ "name": "Everything", "count": 2 }, { "name": "Work", "count": 1 }]));
     assert_eq!(v["login"], "me");
     let n = fake.searches.lock().unwrap().len();
-    assert!(fake.searches.lock().unwrap().iter().any(|q| q == "is:pr is:open archived:false author:me"));
+    assert!(fake.searches.lock().unwrap().iter().any(|q| q == "is:pr is:open archived:false author:me repo:o/r repo:x/y"));
     // A fresh list is not fetched again.
     hub.today(None).unwrap();
     assert_eq!(fake.searches.lock().unwrap().len(), n);

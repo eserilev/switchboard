@@ -2853,6 +2853,12 @@
       $('#view-today [data-jmenu="Lighthouse dev"]').click();
       await wait(20);
       check("a job tab's menu has Edit, Refresh and Remove", all("#view-today .tdjmenu [data-jact]").map((b) => b.textContent).join("|") === "Edit job…|Refresh this job|Remove job");
+      {
+        // The menu floats under its ⋯, outside the strip of tabs that scrolls.
+        const m = $("#view-today .tdjmenu"), b = $('#view-today [data-jmenu="Lighthouse dev"]').getBoundingClientRect();
+        const r = m.getBoundingClientRect(), strip = $("#view-today .tdjobs");
+        check("the job menu is not inside the tab strip, and sits under its ⋯", !strip.contains(m) && getComputedStyle(m).position === "fixed" && Math.abs(r.top - b.bottom - 4) <= 2 && r.right <= innerWidth && strip.scrollHeight <= strip.clientHeight + 1);
+      }
       $('#view-today [data-jact="edit"]').click();
       await upto(() => !$("#tdform").hidden);
       check("Edit job opens the form with the job", $("#tdft").textContent === "Edit job" && $("#tdfname").value === "Lighthouse dev" && called("today_job").at(-1)?.[1].name === "Lighthouse dev");

@@ -947,7 +947,9 @@ a.ghpr:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .bdtake.none, .bdtake.wait { display: flex; align-items: center; gap: 10px; color: var(--muted); }
 .bdtake.none .btn { margin-left: auto; }
 .bdacts { display: flex; gap: 8px; margin-top: auto; padding-top: 4px; }
-.tdjobs { display: flex; gap: 4px; min-width: 0; overflow-x: auto; }
+.tdjobs { display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.tdjobs::-webkit-scrollbar { display: none; }
+.tdjobs > * { flex-shrink: 0; }
 .tdjob { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--soft); font: 600 12px/1 var(--body); cursor: pointer; white-space: nowrap; }
 .tdjob:hover { background: var(--panel); color: var(--fg); }
 .tdjob[aria-current="page"] { background: var(--panel-2); border-color: var(--line); color: var(--fg); }
@@ -1034,7 +1036,7 @@ a.ghpr:hover { color: var(--accent); border-bottom-color: var(--accent); }
 .tdjmore:hover, .tdjmore[aria-expanded="true"] { color: var(--fg); background: var(--panel-2); }
 .tdjadd { width: 28px; height: 28px; border: 1px dashed var(--line); border-radius: 6px; background: transparent; color: var(--soft); font: 600 15px/1 var(--body); cursor: pointer; }
 .tdjadd:hover { color: var(--fg); border-color: var(--accent); }
-.tdjmenu { position: absolute; z-index: 8; top: calc(100% + 4px); left: 0; display: grid; gap: 2px; min-width: 240px; padding: 4px; border: 1px solid #3a4456; border-radius: 8px; background: var(--panel); box-shadow: 0 12px 30px -12px rgba(0,0,0,.6); }
+.tdjmenu { position: fixed; z-index: 30; display: grid; gap: 2px; min-width: 240px; padding: 4px; border: 1px solid #3a4456; border-radius: 8px; background: var(--panel); box-shadow: 0 12px 30px -12px rgba(0,0,0,.6); }
 .tdjmenu button { text-align: left; border: 0; background: transparent; color: var(--fg); padding: 8px 9px; border-radius: 6px; font: 500 12px/1.2 var(--body); cursor: pointer; }
 .tdjmenu button:hover { background: var(--panel-2); }
 .tdjmenu button.danger { color: var(--danger-fg); }

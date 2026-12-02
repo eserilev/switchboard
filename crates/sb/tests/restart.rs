@@ -233,7 +233,7 @@ fn a_cut_off_guide_starts_again() {
 /// notes come back with no new Claude run.
 #[test]
 fn today_and_its_notes_come_back_with_no_new_fetch() {
-    let home = Home::new("today", "[today]\nuser = \"me\"\nrefresh_minutes = 10\n");
+    let home = Home::new("today", "[today]\nuser = \"me\"\nrefresh_minutes = 10\nonly = [\"o/r\"]\n");
     let pr = json!({
         "number": 5, "title": "My PR", "url": "https://github.com/o/r/pull/5", "isDraft": false, "state": "OPEN",
         "createdAt": "2026-11-20T10:00:00Z", "updatedAt": "2026-11-22T10:00:00Z", "author": { "login": "me" },

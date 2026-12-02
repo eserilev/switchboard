@@ -244,16 +244,20 @@
     const tabs = v.jobs.map((j, n) => {
       const tab = `<button class="tdjob" type="button" data-job="${esc(j.name)}" aria-current="${j.name === v.job ? "page" : "false"}" title="${esc(j.name)} (g ${n + 1})">${esc(j.name)}<span class="nc">${j.count || ""}</span></button>`;
       if (n === 0) return tab;
-      const menu = D.menu === j.name ? `<div class="tdjmenu" role="menu"><button type="button" role="menuitem" data-jact="edit">Edit job…</button><button type="button" role="menuitem" data-jact="refresh">Refresh this job</button><button type="button" role="menuitem" class="danger" data-jact="remove">Remove job</button><span class="tk-info">Remove takes the job out of the config. The repo's rules stay.</span></div>` : "";
-      return `<span class="tdjobw">${tab}<button type="button" class="tdjmore" data-jmenu="${esc(j.name)}" aria-label="${esc(j.name)}: more" aria-haspopup="menu" aria-expanded="${D.menu === j.name}">⋯</button>${menu}</span>`;
+      return `<span class="tdjobw">${tab}<button type="button" class="tdjmore" data-jmenu="${esc(j.name)}" aria-label="${esc(j.name)}: more" aria-haspopup="menu" aria-expanded="${D.menu === j.name}">⋯</button></span>`;
     }).join("") + `<button type="button" class="tdjadd" data-addjob aria-label="Add a job" title="Add a job">+</button>`;
+    // The job menu floats over the page, under its ⋯: inside the strip of tabs,
+    // which scrolls, it was cut off and gave the strip scroll bars.
+    const jobMenu = D.menu && v.jobs.some((j) => j.name === D.menu) ? `<div class="tdjmenu" role="menu" aria-label="${esc(D.menu)}"><button type="button" role="menuitem" data-jact="edit">Edit job…</button><button type="button" role="menuitem" data-jact="refresh">Refresh this job</button><button type="button" role="menuitem" class="danger" data-jact="remove">Remove job</button><span class="tk-info">Remove takes the job out of the config. The repo's rules stay.</span></div>` : "";
     const shown = rows();
     const doneToday = v.done.filter((i) => (i.done_at || 0) >= startOfDay()).length;
     const total = shown.length + doneToday;
     const pct = total ? Math.round((doneToday / total) * 100) : 100;
     const meta = [v.login ? `as ${esc(v.login)}` : "", v.refreshing ? "refreshing…" : v.updated ? `updated ${ago(v.updated)}` : ""].filter(Boolean).join(" · ");
     const sections = v.sections.filter((s) => s.items.length).map((s) => `<section class="tdsec"><h2>${esc(s.title)} <span>${s.items.length}</span></h2><div role="listbox" aria-label="${esc(s.title)}">${s.items.map(rowHTML).join("")}</div></section>`).join("");
-    const empty = !v.loaded ? `<div class="tdwait">${v.error ? "" : "Loading what needs you on GitHub…"}</div>`
+    const none = Array.isArray(v.picked) && !v.picked.length;
+    const empty = none ? `<div class="tdall">Today reads only the repos you pick, and you have picked none. <button class="btn" type="button" data-addjob>Pick a repo</button></div>`
+      : !v.loaded ? `<div class="tdwait">${v.error ? "" : "Loading what needs you on GitHub…"}</div>`
       : shown.length ? "" : `<div class="tdall">All done for today.</div>`;
     const fold = (title, list, hint, back = true) => list.length ? `<details class="tdfold"${load(`open.${title}`) === "1" ? " open" : ""} data-fold="${title}"><summary>${title} (${list.length})</summary>${list.map((i) => `<div class="tdrow small${D.sel === keyOf(i) ? " sel" : ""}" data-k="${esc(keyOf(i))}"><span class="tdname">${ghA(i.url, name(i))}</span><span class="tdline">${lineLinks(i.line, i.repo)}<small>${lineLinks(hint(i), i.repo)}</small></span>${back ? `<button class="linkish" type="button" data-act="back">Bring back</button>` : "<span></span>"}</div>`).join("")}</details>` : "";
     const notes = v.notes || [];
@@ -292,13 +296,26 @@
         </div>
         <aside class="tdpanel" aria-label="The selected item">${panelHTML(byKey(D.sel))}</aside>
       </div>
-      <footer class="tdkeys">j/k move · x done · l later · n don't do · u undo · o open on GitHub · r review · t task · c tell Claude · g 1–9 job · + add a job</footer>`;
+      <footer class="tdkeys">j/k move · x done · l later · n don't do · u undo · o open on GitHub · r review · t task · c tell Claude · g 1–9 job · + add a job</footer>${jobMenu}`;
+    if (jobMenu) placeMenu(el);
     if (typed) {
       const inp = el.querySelector("#tdtellin");
       inp.value = typed.value;
       if (typed.focus) { inp.focus(); inp.setSelectionRange(typed.at, typed.at); }
     }
     el.querySelector(".tdrow.sel")?.scrollIntoView({ block: "nearest" });
+  }
+
+  /** Puts the open job menu under its ⋯ button, inside the window. */
+  function placeMenu(el) {
+    const m = el.querySelector(".tdjmenu");
+    const b = [...el.querySelectorAll("[data-jmenu]")].find((x) => x.dataset.jmenu === D.menu);
+    if (!m || !b) return;
+    b.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const r = b.getBoundingClientRect();
+    const w = m.offsetWidth;
+    m.style.top = `${Math.round(r.bottom + 4)}px`;
+    m.style.left = `${Math.round(Math.max(8, Math.min(r.left, window.innerWidth - w - 8)))}px`;
   }
 
   // ---------- actions ----------

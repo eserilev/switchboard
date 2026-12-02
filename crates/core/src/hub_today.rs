@@ -199,6 +199,10 @@ fn search_with(gql: &dyn Fn(&str, Value) -> Res<Option<Value>>, q: &str) -> Res<
 /// One refresh (SPEC 39.6): every search side by side, then the merges into the
 /// repos of your conflicting PRs. Some searches can fail; the rest still count.
 pub fn fetch(gh: &dyn Gh, me: &str, cfg: &today::TodayCfg, t: u64) -> (Option<Data>, Option<String>) {
+    // No repo picked: nothing to read, and no search that would read every repo.
+    if cfg.limit_repos().is_empty() {
+        return (Some(Data::default()), None);
+    }
     let (open_q, area_q, closed_q) = searches(me, cfg, t);
     let (issue_q, wide_q) = job_searches(me, cfg);
     let mut all: Vec<String> = open_q.clone();
@@ -665,6 +669,8 @@ impl Hub {
         if let (Some(o), Some(m)) = (out.as_object_mut(), meta.as_object_mut()) {
             o.append(m);
             o.insert("many_repos".into(), json!(many));
+            // The repos you picked: Today reads no other.
+            o.insert("picked".into(), json!(self.config().today.limit_repos()));
             o.insert("notes".into(), json!(self.job_notes(&job_key)));
             o.insert("judging".into(), json!(judging));
             o.insert("judge_error".into(), json!(judge_error));
@@ -1222,14 +1228,14 @@ mod tests {
 
     #[test]
     fn searches_cover_the_buckets() {
-        let mut cfg = today::TodayCfg::default();
+        let mut cfg = today::TodayCfg { only: vec!["sigp/lighthouse".into()], ..Default::default() };
         cfg.repos.insert("sigp/lighthouse".into(), today::RepoRules { areas: [("store".into(), today::AreaCfg::default())].into(), ..Default::default() });
         let t = crate::chat::epoch("2026-11-23T12:00:00Z").unwrap();
         let (open, area, closed) = searches("eserilev", &cfg, t);
-        assert_eq!(open[0], "is:pr is:open archived:false author:eserilev");
-        assert!(open[2].ends_with("updated:>=2026-10-24"));
+        assert_eq!(open[0], "is:pr is:open archived:false author:eserilev repo:sigp/lighthouse");
+        assert!(open[2].contains("updated:>=2026-10-24"));
         assert_eq!(area, ["repo:sigp/lighthouse is:pr is:open -author:eserilev updated:>=2026-10-24"]);
-        assert_eq!(closed, "is:pr author:eserilev is:closed closed:>=2026-11-20");
+        assert_eq!(closed, "is:pr author:eserilev is:closed closed:>=2026-11-20 repo:sigp/lighthouse");
     }
 
     #[test]
@@ -1243,6 +1249,8 @@ mod tests {
         assert_eq!(area, ["repo:sigp/lighthouse is:pr is:open -author:eserilev updated:>=2026-10-24"]);
         assert!(closed.ends_with(" repo:sigp/lighthouse"));
         assert!(cfg.reads("SIGP/Lighthouse") && !cfg.reads("eserilev/lighthouse"));
-        assert!(today::TodayCfg::default().reads("eserilev/lighthouse"));
+        // With no repo picked, Today reads none: not every repo you touch.
+        assert!(!today::TodayCfg::default().reads("eserilev/lighthouse"));
+        assert!(today::TodayCfg::default().limit_repos().is_empty());
     }
 }
