@@ -2392,8 +2392,10 @@
       check("a new message shows a note and reloads the list", $("#toast").textContent === "✉ p4@mac → p1@box: One more thing" && called("mail_list").length > n && !$("#insp .imail .mst"), $("#toast").textContent);
       window.__mail = { address: "p1@mac", here: false, on: true, messages: [] };
       window.__emit("mail", { id: 4, at: 0, from: "a@b", label: "", to: "c@d", text: "x", state: "handed" });
-      await wait(80);
-      check("on a computer whose mailbox is on the server, the inspector says so", $("#insp .iextra").textContent.includes("mailbox is on the server"));
+      // Wait for the reload, not a fixed time: on a busy machine it takes longer than 80 ms.
+      const onServer = () => $("#insp .iextra")?.textContent.includes("mailbox is on the server");
+      for (let k = 0; k < 40 && !onServer(); k++) await wait(50);
+      check("on a computer whose mailbox is on the server, the inspector says so", onServer(), $("#insp .iextra")?.textContent);
       window.__mail = null;
       window.SBInsp.close();
     }

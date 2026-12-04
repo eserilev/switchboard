@@ -106,13 +106,18 @@ quint test windows_test.qnt
 echo "== windows step: $samples runs of $steps steps"
 quint run windows.qnt --step=step --invariants Always \
     --max-samples="$samples" --max-steps="$steps" --verbosity=1
+# A random search can miss a path that exists, so a check that must fail gets 5
+# tries. One failing run shows that the path is still in the model.
 must_fail() {
-    if quint run windows.qnt "$@" --max-samples="$samples" --max-steps="$steps" \
-        --verbosity=0 > /dev/null 2>&1; then
-        echo "error: windows $* passed: the model lost that path" >&2
-        exit 1
-    fi
-    echo "== windows $* fails, as it must"
+    for _ in 1 2 3 4 5; do
+        if ! quint run windows.qnt "$@" --max-samples="$samples" --max-steps="$steps" \
+            --verbosity=0 > /dev/null 2>&1; then
+            echo "== windows $* fails, as it must"
+            return
+        fi
+    done
+    echo "error: windows $* passed 5 times: the model lost that path" >&2
+    exit 1
 }
 for w in NoResync NoSharedResync NoQuietShare NoReplay; do
     must_fail --step=step --invariant="$w"
