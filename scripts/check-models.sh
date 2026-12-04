@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Check the Quint models: the permission flow (SPEC 25), review close (SPEC 26),
-# the load cycle of a local review (SPEC 26.1) several windows (SPEC 29, 41.8), pairing (SPEC 41.4) and the phone app's
+# the load cycle of a local review (SPEC 26.1), the send of a review (SPEC 26.2), several windows (SPEC 29, 41.8), pairing (SPEC 41.4) and the phone app's
 # pairing screen and link (SPEC 42).
 # SAMPLES sets the number of random runs for each step profile (default 100000).
 # STEPS sets the length of each run (default 50).
@@ -90,6 +90,39 @@ done
 for old in stepOldClaim stepPollOldTick stepNoSweep stepNoRepair stepNoLook; do
     local_must_fail "$old" Always
 done
+
+# The send of a review to GitHub (SPEC 26.2): the send, the sync of the pending
+# review, crashes, lost answers, and the website. The fixed traces include the
+# open findings S1 to S4, which end in a bad state. `stepCalm` has none of their
+# triggers, and `Always` must hold there. `step` has every trigger, and the send
+# must still be the preview. The witnesses must fail: else the runs never send
+# from the app, send from the website, or find a sent review. Each open finding
+# must fail in its own step; when one passes, it is fixed or the model lost it.
+quint typecheck review_send.qnt
+quint typecheck review_send_test.qnt
+quint test review_send_test.qnt
+echo "== review_send stepCalm: $samples runs of $steps steps"
+quint run review_send.qnt --step=stepCalm --invariants Always \
+    --max-samples="$samples" --max-steps="$steps" --verbosity=1
+echo "== review_send step: $samples runs of $steps steps"
+quint run review_send.qnt --step=step --invariants SentIsPreview \
+    --max-samples="$samples" --max-steps="$steps" --verbosity=1
+send_must_fail() {
+    if quint run review_send.qnt --step="$1" --invariant="$2" --max-samples="$samples" \
+        --max-steps="$steps" --verbosity=0 > /dev/null 2>&1; then
+        echo "error: review_send $1 $2 passed: fixed, or the model lost that path" >&2
+        exit 1
+    fi
+    echo "== review_send $1 $2 fails, as it must"
+}
+for w in NoAppSend NoWebSend NoFound; do
+    send_must_fail stepCalm "$w"
+done
+send_must_fail stepTouch NoDeletedSent
+send_must_fail stepTouch NoOldText
+send_must_fail stepLostAdd NoComeBack
+send_must_fail stepLostRest NoSentInPending
+send_must_fail stepCalm OneRecord
 
 # Several windows on one hub (SPEC 29, 41.8): screens per window, the screen
 # lock, lost links, drops and fresh screens from the emulator. The witnesses must

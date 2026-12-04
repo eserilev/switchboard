@@ -1173,6 +1173,7 @@ Where the build differs from the text above:
 - The review screens: where they differ from the C v2 mockups. Restart in the inspector is red, as every destructive action of the inspector (33); the mockup has it plain. The list of your comments (with stale drafts, Place again and Delete, and what you sent) is in the inspector, not under the Claude column; "N comments to place" in the header opens it. The step marks `✓` and `!` of Claude's answers are a guess from the first words. The steps list has no place numbers during a tour: they are in the row's tooltip. A review of local work has the footer (Prev, Mark seen & next) too. The local header shows the base and the range as text: its title is the view's own title from the hub ("2 commits on feat"), not the branch alone. A round 1 PR still says "round 1".
 - A diff header `@@ old N · new M @@` gives the number of the next old line and of the next new line, also on a side where the next row has no line. The "No newline at end of file" note follows its line and does not count for the context cut.
 - Local review load (26.1): the race of the 30 s poll with a Refresh has no test on a real hub: its window is between two git calls of the poll. The model checks it. The start sweep of snapshot refs runs in the sweep thread, after the window can open reviews; a new review is in the map before its first ref, and an id is never used again, so the sweep cannot take a ref of an open review.
+- Send of a review (11.8, 11.8.1): the model of 26.2 found four open problems, S1 to S4. They are not fixed yet. In these cases the build differs from 11.8 and 11.8.1: a draft deleted or edited during a send can still go out (S1); a lost answer of `add_comment` makes a second draft and a second comment (S2); after a lost answer of the REST send, a pending review with the sent comments stays on GitHub, and its comments come back as drafts (S3); a sent review can get two posted rows (S4).
 
 Tests:
 
@@ -1442,6 +1443,42 @@ Findings. `models/local_load_test.qnt` has a trace of the old code that ends in 
 `scripts/check-models.sh` runs the 14 fixed traces, then 100,000 random runs of 50 steps of the code (`step`) and of a profile with only commits, loads, restarts and the poll (`stepPoll`), where more runs reach a poll that a Refresh overtakes. Four witnesses must fail, so the runs reach a turn kept during a load, Mark reviewed, New changes, and a sweep with a ref to drop. Each mode with one fix off must break `Always` (L2 in `stepPollOldTick`); the script fails if one passes. With the old claim rule the random runs break `OneLoad`; the trace L1 shows the ref that follows from it.
 
 Not in the model: the range, the base and the fetch (they change what a load shows, not when), PR reviews, a HEAD that goes back (a reset), and `git gc` itself (`RefKeepsView` stands for it). As in 26, the checks are random runs, not a proof.
+
+### 26.2 Model check of the send of a review
+
+`models/review_send.qnt` models Finish review (11.8) and the sync of the pending review (11.8.1). Each action names the function that it models: `review_post`, `already_sent` and `send_now` in `hub_review.rs`; `kick_sync`, `claim_sync`, `release_sync`, `sync_once`, `run_op`, `add_one` and `settle` in `hub_sync.rs`. `opsOf` is `post::sync_ops`.
+
+The parts:
+- The store: the drafts, `gh_gone`, `gh_pending` and the posted rows. A crash keeps them.
+- GitHub: your one pending review with its comments, and the sent reviews.
+- The memory of the hub: `Sending`, the sync state (`running`, `again`) and the thread of a sync or a send. A crash loses them.
+- You: add, edit and delete drafts, the preview, Submit review, and a submit or a delete of the pending review on the website.
+
+Each draft has a key: the draft that you wrote. A comment carries the key of its draft. An import from GitHub gets the key of the comment. One GitHub call is one step. A call can fail with no effect. Some calls can also lose their answer: GitHub made the change, and the hub gets an error. A crash can come between any two steps.
+
+The properties:
+- `OnceOnGitHub`: each key is in at most one comment of all sent reviews. So no comment of yours goes to GitHub twice.
+- `NoSentInPending`: a sent comment is never also on your pending review.
+- `SentIsPreview`: what the app sends is the plan that you saw in the preview.
+- `NoDeletedSent`: the app never sends a draft that you deleted.
+- `NoOldText`: the app never sends an old text of a draft.
+- `NoComeBack`: a draft that you deleted never comes back by itself.
+- `OneRecord`: each sent review has at most one posted row.
+
+`Always` is all of them but `OneRecord`. It holds in 100,000 random runs of 50 steps of `stepCalm`: crashes, failed calls, a lost answer of `create_pending` and of the submit, the website, and changes of drafts before a send. `SentIsPreview` also holds in `step`, which has every fault: the token check works.
+
+Open findings. `models/review_send_test.qnt` has a trace for each that ends in a bad state. Each one also fails in its own random profile. When one is fixed, its check fails: then change the model, the tests and this table.
+
+| ID | Finding | Trigger | Breaks |
+|---|---|---|---|
+| S1 | A delete or an edit of a draft after the last check of the send and before the submit. GitHub gets the comment (or the old text) anyway. The record then drops the draft. The draft list does not stop changes while a send runs. | `stepTouch` | `NoDeletedSent`, `NoOldText` |
+| S2 | `add_comment` adds the comment, and its answer is lost (a timeout, a broken link, a crash). The next sync takes the comment for one from the website: it becomes a new draft, and the old draft goes up again. The next send has the comment twice. The same comes from a failed delete in `add_one` for a draft that you deleted meanwhile: the draft comes back. | `stepLostAdd` | `NoComeBack`, `OnceOnGitHub` |
+| S3 | The send's sync fails before the app has a pending review, so the send goes in one REST call, and its answer is lost (or a crash comes before the record). The drafts stay, and the next sync puts them on a new pending review. A send of the same drafts finds the REST review and records it, but that pending review stays on GitHub. The next sync takes it over: its comments become drafts and go out again. | `stepLostRest` | `NoSentInPending`, `OnceOnGitHub` |
+| S4 | A sent review gets two posted rows: a crash between `record_posted` and `set_gh_pending(None)`; `already_sent` without the sync, while a sync settles the same review; and `release_sync` before the record, so a sync that a change started settles the review too. The second row lists no comment. | `stepCalm` | `OneRecord` |
+
+`scripts/check-models.sh` runs the 13 fixed traces, the random runs of `stepCalm` (`Always`) and `step` (`SentIsPreview`), three witnesses (an app send, a website send, and a send that `already_sent` finds), and the five open-finding checks.
+
+Not in the model: a draft that goes into the summary, the summary text and the type (so a send with no line comment is left out: `already_sent` can match an older review with the same summary, as 11.8 says), stale drafts and new commits, the rebuild at a new head, edits on the website, and the wait of 15 s to 10 minutes before a retry. As in 26, the checks are random runs, not a proof.
 
 ## 27. Tasks
 
