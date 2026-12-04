@@ -65,9 +65,12 @@ module review_send {
     add: bool,
     // The REST send loses its answer, or a crash comes before its store write.
     rest: bool,
+    // The REST send of a failed sync goes out after that sync recorded some
+    // drafts of the plan as sent (`settle`).
+    fallback: bool,
   }
-  pure val CALM: Faults = { touch: false, add: false, rest: false }
-  pure val ALL: Faults = { touch: true, add: true, rest: true }
+  pure val CALM: Faults = { touch: false, add: false, rest: false, fallback: false }
+  pure val ALL: Faults = { touch: true, add: true, rest: true, fallback: true }
 
   type State = {
     // The store.
@@ -422,6 +425,7 @@ module review_send {
   // `gh.submit_rest`: one call with every comment, then `release_sync`.
   action rest(f: Faults, out: str): bool = all {
     s.send.phase == "rest",
+    f.fallback or s.send.plan.forall(i => s.drafts.get(i.id).alive),
     if (out == "fail") s' = abort(s)
     else {
       val cs = s.send.plan.map(i => { cid: 0 - i.id, key: i.key, text: i.text })
@@ -506,6 +510,7 @@ module review_send {
   action stepTouch = stepWith({ ...CALM, touch: true })
   action stepLostAdd = stepWith({ ...CALM, add: true })
   action stepLostRest = stepWith({ ...CALM, rest: true })
+  action stepFallback = stepWith({ ...CALM, fallback: true })
 
   // ---------- properties ----------
 

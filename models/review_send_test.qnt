@@ -1,6 +1,6 @@
 // -*- mode: Bluespec; -*-
 // Fixed traces of the send model (SPEC 26.2). The good traces end in a good
-// state. The traces of the open findings (S1 to S4) end in a bad state: when
+// state. The traces of the open findings (S1 to S5) end in a bad state: when
 // one is fixed, its test fails. Then change the model, the test and SPEC 26.2.
 // `scripts/check-models.sh` runs them.
 module review_send_test {
@@ -32,7 +32,7 @@ module review_send_test {
       .then(Submit("ok"))
       .then(Record)
       .then(Clear)
-      .expect(and { Always, OneRecord, s.subs.size() == 1, s.records == [10], s.ghPend == 0,
+      .expect(and { Always, OneRecord, not(NoAppSend), s.subs.size() == 1, s.records == [10], s.ghPend == 0,
         items(s.drafts) == Set(), not(s.sending) })
 
   // A crash after GitHub took the review and before the store write. At the start
@@ -56,10 +56,27 @@ module review_send_test {
       .expect(not(s.sending))
       .then(Click)
       .then(Found)
-      .expect(s.send.via == "found")
+      .expect(and { s.send.via == "found", not(NoFound) })
       .then(Record)
       .then(Clear)
       .expect(and { Always, OneRecord, s.subs.size() == 1, items(s.drafts) == Set() })
+
+  // You send the pending review on the website. The next sync finds it sent
+  // (`settle`), records it once, and the drafts in it go.
+  run webSendTest =
+    init.then(syncToFirstAdd)
+      .then(syncOp(CALM, "ok"))
+      .then(addRec(CALM, true))
+      .then(syncOp(CALM, "ok"))
+      .then(addRec(CALM, true))
+      .then(SyncEnd)
+      .then(WebSubmit)
+      .expect(not(NoWebSend))
+      .then(tick(CALM))
+      .then(SyncRead)
+      .then(SyncSettle)
+      .then(SyncSettleClear)
+      .expect(and { Always, OneRecord, s.records == [10], items(s.drafts) == Set(), s.pend == 0 })
 
   // A draft that changed after the preview: the send stops before GitHub.
   run changedAfterPreviewTest =
@@ -212,6 +229,33 @@ module review_send_test {
       .then(AfterSync)
       .then(Submit("ok"))
       .expect(and { SentIsPreview, NoDeletedSent, not(OnceOnGitHub) })
+
+  // S5. Draft 1 is on the pending review, and the Add of draft 2 failed. You send
+  // that pending review on the website. Then Submit review in the app: the plan
+  // has drafts 1 and 2, and no sent review has both. The sync of the send finds
+  // the pending review sent and records draft 1 (`settle`); then `create_pending`
+  // fails. With no pending review, the send goes in one REST call with the plan
+  // from before the sync: draft 1 goes to GitHub a second time.
+  run s5FallbackAfterSettleTest =
+    init.then(syncToFirstAdd)
+      .then(syncOp(CALM, "ok"))
+      .then(addRec(CALM, true))
+      .then(syncOp(CALM, "fail"))
+      .then(SyncEnd)
+      .then(WebSubmit)
+      .then(Preview)
+      .then(Click)
+      .then(Found)
+      .expect(s.send.phase == "claim")
+      .then(Claim)
+      .then(SyncRead)
+      .then(SyncSettle)
+      .then(SyncSettleClear)
+      .then(SyncCreate("fail"))
+      .then(AfterSync)
+      .expect(and { s.send.phase == "rest", not(s.drafts.get(1).alive) })
+      .then(rest(ALL, "ok"))
+      .expect(and { SentIsPreview, not(OnceOnGitHub) })
 
   // S4. A crash between `record_posted` and `set_gh_pending(None)`: the sync at
   // the start finds the review sent and records it once more.
