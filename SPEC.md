@@ -1111,6 +1111,7 @@ Where the build differs from the text above:
 - The guide agent runs git through the `git` tool of `sb mcp`, not Bash (11.4). Before, `Bash(git diff:*)` let `git diff --output=<file>` write a file.
 - The arg check of the `git` tool is the verified crate `git-argcheck` (24.1). It works on bytes, and returns a reason code and the arg index; `review_git` makes the message. The messages and the answers are the same as before.
 - The decoding of quoted paths and the line numbers of GitHub's diff (11.8) are the verified crate `diffparse` (24.2). A `\4xx` escape stays as text, and a hunk header whose end is over `u32::MAX` is refused; the old code overflowed on both.
+- The move of a draft to its code at a new head (11.7) is the verified crate `draftmove` (24.4). It gives the same answers as the old `post::move_anchor`.
 - The Ask pane is interactive, so it asks you before each Bash command, as any pane does. It has no `git` tool.
 - Review Markdown (the guide, takes, threads) and task notes use one rule: raw HTML and images show as text, and only `http(s)` links are links. A remote image in the agent's Markdown would load at once, and its URL could carry the code out.
 - The window has a CSP (`crates/app/tauri.conf.json`): `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'self'`. Scripts, styles and fonts all come from `web/`. Styles need `'unsafe-inline'`: the markup has `style` attributes, and xterm.js adds `<style>` elements. `ipc:` and `http://ipc.localhost` are the Tauri IPC; without them Tauri falls back to its slower postMessage path. `dangerousDisableAssetCspModification: ["style-src"]` stops Tauri from adding a nonce to `style-src`: with a nonce there, the browser drops `'unsafe-inline'`. No remote site loads in the window.
@@ -1343,6 +1344,36 @@ The statements, in `Statements.lean`:
 
 - The four URLs that the old code read wrong, and more, in `base::tests` and `git_argcheck::tests::refs`.
 - 200,000 random URLs from pieces give the same answer as a plain model of `GitHubUrl`, which finds every reading and checks there is at most one.
+
+### 24.4 Verified draft move
+
+At a new head, every draft moves to its code or becomes stale (11.7). The decision is the crate `draftmove`, and `proofs/DraftMove` proves it in Lean with Aeneas. `post::move_anchor` calls `draftmove::find`, and `move_drafts` and `move_threads` call `move_anchor`.
+
+`find` gets the lines of one side of the file at the new head, the draft's stored lines, and the stored code above and below them. The caller splits each stored text at `\n`. A flag for each says if the code around is stored. `find` gives the index of the first line of the new place, or none: the draft is stale.
+
+The definitions are in `proofs/DraftMove/Spec.lean`:
+- `Hit`: the draft's lines are at a place: the same lines, in order, with the same bytes.
+- `Around`: the stored code is the lines in a range. No lines is the empty text, as with the joined text.
+- `score`: one point when the code above the place (up to 2 lines) is the stored code above, and one when the code below (up to 2 lines) is the stored code below. Code that is not stored gives no point.
+- `Wins`: the lines are at the place. With no code around stored, no other place has them. Else the place has at least one point, and every other place with the lines has fewer points.
+
+The statements, in `Statements.lean`:
+
+- **M1.** `find` never panics, on any lines. A place that it gives has exactly the draft's lines. So a moved draft never lands on other code.
+- **M2.** `find` gives a place exactly when that place wins, and else none. A tie gives none.
+
+The proof has no bound to assume: every count is at most the line count, and the counters stop at 2.
+
+#### What stays trusted
+
+- The side. `move_drafts` reads the lines of the draft's own side (`model_file` and `line_text` with `old`) and writes the place back to the same draft. That is plain code.
+- The split and the join. `line_text` takes the line end off each line, so no line holds `\n`. Then the stored text is the lines joined with `\n`, and the split gives them back. `move_anchor` still compares the text of the new place with the stored text, and gives none when they differ.
+- The stored text and the code around come from `anchor_at` at the draft's old head. The proof does not look at the old head.
+
+#### Tests
+
+- `crates/draftmove/src/tests.rs`: 40,000 random files and drafts, with all four mixes of stored code around, give the same answer as the old `move_anchor` (a plain model on text). Every place it gives has the draft's text.
+- `post::tests` and `review::tests` keep all their cases.
 
 ## 25. Model check of the permission flow
 

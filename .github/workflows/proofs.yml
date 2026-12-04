@@ -16,6 +16,8 @@ on:
       - ".github/workflows/proofs.yml"
       # The diff parse kernels (SPEC 24.2).
       - "crates/diffparse/**"
+      # The draft move kernel (SPEC 24.4).
+      - "crates/draftmove/**"
   pull_request:
     paths:
       - "crates/guide-check/**"
@@ -29,6 +31,8 @@ on:
       - ".github/workflows/proofs.yml"
       # The diff parse kernels (SPEC 24.2).
       - "crates/diffparse/**"
+      # The draft move kernel (SPEC 24.4).
+      - "crates/draftmove/**"
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:

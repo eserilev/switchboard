@@ -16,18 +16,19 @@ A desktop app for many AI agents on one screen, plus a guided PR review. `SPEC.m
 
 ## Proofs
 
-`crates/guide-check` (SPEC 24), `crates/git-argcheck` (SPEC 24.1), `crates/diffparse` (SPEC 24.2) and `crates/outq` (SPEC 29) are proved in Lean with Aeneas (`proofs/`). They stay in the Aeneas subset:
+`crates/guide-check` (SPEC 24), `crates/git-argcheck` (SPEC 24.1), `crates/diffparse` (SPEC 24.2), `crates/draftmove` (SPEC 24.4) and `crates/outq` (SPEC 29) are proved in Lean with Aeneas (`proofs/`). They stay in the Aeneas subset:
 - `while` loops and small functions. No `?`, no closures, no `&&` or `||` in a loop condition, no iterators.
 - A `return` inside a loop only when the loop is the last statement.
 - No add that can overflow: loop with an index `k < bound`, not `l <= to`.
 - No `VecDeque`, `HashMap`, `pop` or `remove`: Aeneas has no model of them. Use a `Vec` and an index.
-After a change to `guide-check`, `git-argcheck`, `diffparse` or `outq`, run `scripts/check-proofs.sh`. It regenerates `proofs/GuideCheck/Code`, `proofs/GitArgCheck/Code`, `proofs/DiffParse/Code` and `proofs/OutQ/Code`; commit them too. CI fails when a proved crate changes and its `Code/Source.sha256` does not. `scripts/install-proof-tools.sh` installs Charon and Aeneas. Never weaken a statement in `proofs/Statements.lean` to make a proof pass.
+After a change to `guide-check`, `git-argcheck`, `diffparse`, `draftmove` or `outq`, run `scripts/check-proofs.sh`. It regenerates `proofs/GuideCheck/Code`, `proofs/GitArgCheck/Code`, `proofs/DiffParse/Code`, `proofs/DraftMove/Code` and `proofs/OutQ/Code`; commit them too. CI fails when a proved crate changes and its `Code/Source.sha256` does not. `scripts/install-proof-tools.sh` installs Charon and Aeneas. Never weaken a statement in `proofs/Statements.lean` to make a proof pass.
 
 After a change to the permission flow (`sb permit`, `on_permit`, `permit_answer`, `answer_permits`), run `scripts/check-models.sh` and keep `models/permit.qnt` true (SPEC 25).
 After a change to remote mode or the screens of the windows (`remote.rs`: the windows, the writer, the screen thread; `screens.rs`; `events.rs` and `crates/evseq`; the screen lock and `expand_in`, `collapse_in`, `show`, `fresh_screen` in `hub.rs`; `dispatch::ORDERED`; the lane in the app; `expand` in `web/app.js`), run it too and keep `models/windows.qnt` true (SPEC 29, 41.8). All window traffic of `sb serve` goes through the writer thread: never write to the socket from another thread.
 The command table of SPEC 41.7 is `crates/scope-check`. A new command of `dispatch` goes in one of its class lists, or a test fails. `remote::answer` calls `gate` before `dispatch_in`; keep it the only call of `dispatch` in `remote.rs`. `scope-check` stays in the Aeneas subset.
 After a change to pairing, device sessions or their removal (`pairing.rs`, `devices.rs`, `Conn::listed`, `end_unlisted`, the `device` table), run `scripts/check-models.sh` and keep `models/pairing.qnt` true (SPEC 41.4). No socket command may pair a device or change its classes.
 After a change to review close or worktree cleanup (`review_close`, `clean_after`, `sweep_closed`, `fetch`, `cleanup::verdict`), run it too and keep `models/review_close.qnt` true (SPEC 26).
+After a change to the send of a review or the pending review sync (`review_post`, `send_now`, `already_sent`, `hub_sync.rs`, `post::sync_ops`, `record_posted`, `set_gh_pending`, `delete_draft`), run it too and keep `models/review_send.qnt` true (SPEC 26.2).
 After a change to the local review load (`claim_local`, `spawn_local`, `local_refresh`, `review_open_local`, `review_mark_reviewed`, `turn_snapshot`, the local part of `review_tick`, `start_local`, `sweep_snap_refs`), run it too and keep `models/local_load.qnt` true (SPEC 26.1).
 
 ## Build and test

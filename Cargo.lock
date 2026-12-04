@@ -770,6 +770,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "draftmove"
+version = "0.7.3"
+
+[[package]]
 name = "dtoa"
 version = "1.0.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3218,6 +3222,7 @@ version = "0.7.3"
 dependencies = [
  "base64 0.22.1",
  "diffparse",
+ "draftmove",
  "evseq",
  "git-argcheck",
  "guide-check",

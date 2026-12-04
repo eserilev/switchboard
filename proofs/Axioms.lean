@@ -45,3 +45,5 @@ import Statements
 #print axioms Statements.check_B1
 #print axioms Statements.check_H1
 #print axioms Statements.check_H2
+#print axioms Statements.check_M1
+#print axioms Statements.check_M2

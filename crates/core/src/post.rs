@@ -208,6 +208,9 @@ pub fn anchor_at(f: &ChangedFile, old: bool, from: u32, to: u32) -> Option<Ancho
 ///
 /// With no code around stored (a draft from before the app kept it), only the one
 /// place in the file with these lines counts.
+///
+/// The verified kernel `draftmove::find` decides (SPEC 24.4): a place that it gives
+/// has exactly these lines (M1), and it gives exactly the place that wins (M2).
 pub fn move_anchor(
     f: &ChangedFile,
     old: bool,
@@ -215,25 +218,27 @@ pub fn move_anchor(
     before: Option<&str>,
     after: Option<&str>,
 ) -> Option<Anchor> {
-    let size = text.split('\n').count() as u32;
-    let count = lines_of(f, old);
-    if size == 0 || size > count {
-        return None;
-    }
-    let hits: Vec<Anchor> = (1..=count - size + 1)
-        .filter_map(|s| anchor_at(f, old, s, s + size - 1))
-        .filter(|a| a.text == text)
+    let lines: Vec<Vec<u8>> = (1..=lines_of(f, old))
+        .map(|n| line_text(f, old, n).unwrap_or_default().into_bytes())
         .collect();
-    if before.is_none() && after.is_none() {
-        return (hits.len() == 1).then(|| hits[0].clone());
-    }
-    let score = |a: &Anchor| {
-        u32::from(before.is_some_and(|b| a.before == b)) + u32::from(after.is_some_and(|x| a.after == x))
-    };
-    // The best score must be at one place only: a tie in repeated code is stale.
-    let best = hits.iter().map(score).max().unwrap_or(0);
-    let top: Vec<&Anchor> = hits.iter().filter(|a| score(a) == best).collect();
-    (best > 0 && top.len() == 1).then(|| top[0].clone())
+    let block = split_lines(text);
+    let s = draftmove::find(
+        &lines,
+        &block,
+        &split_lines(before.unwrap_or("")),
+        before.is_some(),
+        &split_lines(after.unwrap_or("")),
+        after.is_some(),
+    )?;
+    let from = s as u32 + 1;
+    // M1 proves that these lines are `text`, since the text is the lines joined
+    // with "\n". The compare only guards that join.
+    anchor_at(f, old, from, from + block.len() as u32 - 1).filter(|a| a.text == text)
+}
+
+/// A stored text as the kernel takes it: its lines, split at "\n".
+fn split_lines(s: &str) -> Vec<Vec<u8>> {
+    s.split('\n').map(|l| l.as_bytes().to_vec()).collect()
 }
 
 /// The index of the row that shows line `n` of one side in GitHub's diff.

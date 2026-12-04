@@ -15,5 +15,7 @@ package guidecheck
 
 @[default_target] lean_lib DiffParse {}
 
+@[default_target] lean_lib DraftMove {}
+
 -- The approved theorem statements, checked against the proofs on every build.
 @[default_target] lean_lib Statements {}

@@ -24,3 +24,4 @@ session = { path = "../session" }
 vt100 = "0.18"
 git-argcheck = { path = "../git-argcheck" }
 diffparse = { path = "../diffparse" }
+draftmove = { path = "../draftmove" }

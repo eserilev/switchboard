@@ -2,6 +2,7 @@ import GuideCheck
 import OutQ
 import GitArgCheck
 import DiffParse
+import DraftMove
 
 /-!
 # The theorems, stated
@@ -397,6 +398,48 @@ def D7_well_formed_hunk_ends_at_the_ends : Prop :=
 
 end DiffParseStatements
 
+/-! ## The move of a review draft (SPEC 24.4)
+
+`draftmove.find lines block before hb after ha` says where the draft's lines `block`
+are now in one side of a file (`lines`), as the index of the first line from 0, or
+`none`: the draft is lost. `before` and `after` are the stored code above and below,
+split at `\n`; `hb` and `ha` say that they are stored. The definitions are in
+`DraftMove/Spec.lean`:
+- `L x`: the lines of a slice of lines, as byte lists.
+- `seg ls a b`: the lines `a` to `b - 1` of `ls`.
+- `Hit ls bl s`: the lines `bl` are at `s`: `s + |bl| ≤ |ls|` and `seg ls s (s + |bl|) = bl`.
+- `Around ls t a b`: the stored code `t` is the lines `a` to `b - 1`; no lines is the
+  empty text (`[[]]`), as with the joined text.
+- `score ... s`: one point when the code above `s` (up to 2 lines) is `before`, and one
+  when the code below the block (up to 2 lines) is `after`; no point for code that is
+  not stored.
+- `Wins ... s`: the lines are at `s`; with no code around stored, no other place has
+  them; else `s` scores at least 1, and every other place with the lines scores less.
+-/
+
+section DraftMoveStatements
+
+open DraftMove.Spec
+
+/-- **M1.** `find` never panics, on any lines, and a place that it gives has exactly the
+draft's lines: the same lines, in order, with the same bytes. So a moved draft never
+lands on other code. -/
+def M1_find_lands_on_the_same_lines : Prop :=
+  ∀ (lines block before after : Slice (alloc.vec.Vec U8)) (hb ha : Bool),
+    draftmove.find lines block before hb after ha ⦃ r =>
+      ∀ s, r = some s → Hit (L lines) (L block) s.val ⦄
+
+/-- **M2.** `find` gives a place exactly when that place wins, and else `none` (the
+draft is stale): no other place has the lines (no code around stored), or every other
+place with the lines matches the code around less. A tie gives `none`. -/
+def M2_find_gives_the_winner : Prop :=
+  ∀ (lines block before after : Slice (alloc.vec.Vec U8)) (hb ha : Bool),
+    draftmove.find lines block before hb after ha ⦃ r => ∀ s : Nat,
+      r.map (fun x => x.val) = some s ↔
+        (L block ≠ [] ∧ Wins (L lines) (L block) (L before) hb (L after) ha s) ⦄
+
+end DraftMoveStatements
+
 /-! ## Refs, remote branches and GitHub URLs (SPEC 24.3)
 
 R1, R2, B1, H1 and H2 are about `git_argcheck::refs`. The definitions are in
@@ -593,6 +636,19 @@ theorem check_D7 : D7_well_formed_hunk_ends_at_the_ends :=
     exact ⟨c', h7, by rw [h8, e2], by rw [h9, e4]⟩)
 
 end DiffParseProofs
+
+section DraftMoveProofs
+
+open DraftMove.Spec
+
+theorem check_M2 : M2_find_gives_the_winner := DraftMove.Find.find_spec
+
+theorem check_M1 : M1_find_lands_on_the_same_lines := fun lines block before after hb ha =>
+  WP.spec_mono (DraftMove.Find.find_spec lines block before after hb ha) (fun r hr s hs => by
+    have := (hr s.val).mp (by rw [hs]; rfl)
+    exact this.2.1)
+
+end DraftMoveProofs
 
 section RefArgsProofs
 
