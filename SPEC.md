@@ -350,6 +350,7 @@ The rail (33) has four entries: Board, Tasks, Work (30), and Reviews. More than 
 - Web context comes from the sites in `review.web_domains` (default: `github.com`, `raw.githubusercontent.com`, `ethereum.github.io`, `eips.ethereum.org`). Only plain host names count. Other sites, `curl` and `wget` are refused. The list is short on purpose: the PR body and the code can hold instructions, and a fetch to any site could send the code out.
 - The `result` event lists the refused tool calls (`permission_denials`). When the guide is ready, the review header has a short line that names the refused `WebFetch` and `WebSearch` calls (all of it in its tooltip and in the inspector), so a spec page that did not load is not a silent gap. A thread answer gets the same line at its end. Other refused calls, such as a Bash command that is not on the list, are only in the log: the agent tries another way, and the config cannot fix them.
 - The guide session ends after one turn. The store keeps its session id.
+- `review.lean_prompt` (a test, off by default) applies to every `claude -p` run of the app: the review guide, its Ask and thread answers, and Today. On, the run gets `--system-prompt` with a short text of ours (`review::LEAN`: what the run is, and that the rest is its own to decide), the working folder, `WRITING` and the repo notes, in place of Claude Code's own system prompt. `--tools` keeps only `Read,Grep,Glob`, plus `WebFetch` and `WebSearch` when the config allows them. The allow and deny lists stay the same. Claude Code's own prompt and tools are about 22K tokens a turn; the short one is about 3K. Each run's `result` line in the log has its tokens, cost and turns; with `SB_CLAUDE_USAGE=<file>` set, each run also adds one JSON line to that file. `crates/sb/tests/prompt_ab.rs` runs real PRs with one setting per hub, to compare the two.
 
 - **A restart of the hub** stops a guide run. At the next start, an open PR review with no guide starts again on its own, 2 s after the start. Its banner says "The guide was cut off by a restart. It starts again now." A review that fails for a lasting reason (no clone, no access) fails fast, before Claude runs.
 
@@ -879,6 +880,7 @@ prompt = "prompts/review.md"   # optional override
 spec_clones = ["~/Documents/Code/Ethereum/Consensus/consensus-specs"]   # example path
 web_domains = ["github.com", "raw.githubusercontent.com", "ethereum.github.io", "eips.ethereum.org"]   # the default
 web_search = false              # the default
+lean_prompt = false             # the default; a test of a short system prompt (11.2)
 
 [tasks]                         # SPEC 27
 sprint_days = 14

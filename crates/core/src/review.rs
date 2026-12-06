@@ -984,6 +984,34 @@ pub struct Run<'a> {
     pub search: bool,
     /// Your notes for the repo (SPEC 37), added to the system prompt.
     pub context: &'a str,
+    /// `review.lean_prompt`: `LEAN` in place of Claude Code's own system prompt.
+    pub lean: bool,
+}
+
+/// The whole system prompt of a lean run (`review.lean_prompt`), before `WRITING`
+/// and your notes. It says what the run is and decides nothing else.
+pub const LEAN: &str = "You run as a background job of Switchboard, an app for code review and for many agents. \
+No person reads along: the prompt is your whole task, and your answer goes to the app. \
+You read with the tools you have. You answer through the tools the prompt names, or as plain text when it asks for text. \
+Nothing else is decided for you: how you go about the task is yours. Do it as well and as efficiently as you can.";
+
+/// The tokens, cost and time of one run, from its `result` event.
+pub fn usage_of(line: &str) -> Option<Value> {
+    let v: Value = serde_json::from_str(line).ok()?;
+    if v.get("type")?.as_str()? != "result" {
+        return None;
+    }
+    let u = v.get("usage").cloned().unwrap_or(Value::Null);
+    Some(json!({
+        "cost_usd": v.get("total_cost_usd"),
+        "turns": v.get("num_turns"),
+        "api_ms": v.get("duration_api_ms"),
+        "ms": v.get("duration_ms"),
+        "input": u.get("input_tokens"),
+        "cache_read": u.get("cache_read_input_tokens"),
+        "cache_write": u.get("cache_creation_input_tokens"),
+        "output": u.get("output_tokens"),
+    }))
 }
 
 pub fn args(run: &Run) -> Vec<String> {
@@ -1000,14 +1028,27 @@ pub fn args(run: &Run) -> Vec<String> {
             "manual",
             "--setting-sources",
             SETTING_SOURCES,
-            "--append-system-prompt",
         ]
         .map(String::from),
     );
-    a.push(match run.context {
+    // Lean: our own short prompt in place of Claude Code's, and only the
+    // built-in tools the run reads with. Otherwise ours goes after Claude Code's.
+    let writing = match run.context {
         "" => WRITING.to_owned(),
         c => format!("{WRITING}\n\n{c}"),
-    });
+    };
+    if run.lean {
+        let mut tools = vec!["Read", "Grep", "Glob"];
+        if !run.web.is_empty() {
+            tools.push("WebFetch");
+        }
+        if run.search {
+            tools.push("WebSearch");
+        }
+        a.extend(["--system-prompt".into(), format!("{LEAN}\nYour working folder is {}.\n\n{writing}", run.cwd.display()), "--tools".into(), tools.join(",")]);
+    } else {
+        a.extend(["--append-system-prompt".into(), writing]);
+    }
     if let Some(r) = run.resume {
         a.extend(["--resume".into(), r.into()]);
         if run.fork {
@@ -1118,7 +1159,16 @@ pub fn run(run: &Run, mut on: impl FnMut(&Stream)) -> Result<Stream, String> {
                     }
                 }
                 Stream::Result { error, denied, .. } => {
-                    tracing::info!(target: "sb::claude", pid, error, ?denied, ms = t0.elapsed().as_millis() as u64, "claude -p result")
+                    let usage = usage_of(&line).unwrap_or(Value::Null);
+                    tracing::info!(target: "sb::claude", pid, error, ?denied, lean = run.lean, %usage, ms = t0.elapsed().as_millis() as u64, "claude -p result");
+                    // For a comparison of prompts: one line per run in this file.
+                    if let Some(path) = std::env::var_os("SB_CLAUDE_USAGE") {
+                        use std::io::Write;
+                        let row = json!({ "lean": run.lean, "prompt": crate::proto::first_line(run.prompt, 80), "resume": run.resume.is_some(), "error": error, "usage": usage });
+                        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                            let _ = writeln!(f, "{row}");
+                        }
+                    }
                 }
                 Stream::Delta(_) | Stream::Started { .. } | Stream::Exited => {}
             }
@@ -1685,6 +1735,7 @@ mod tests {
             web: &[],
             search: false,
             context: "",
+            lean: false,
         });
         let s = a.join(" ");
         assert!(s.contains("--resume g1 --fork-session"));
@@ -1714,6 +1765,7 @@ mod tests {
             web: &["github.com".into(), " eips.ethereum.org ".into(), "x,Bash".into(), "".into()],
             search: true,
             context: "Check upgrade timing.",
+            lean: false,
         });
         let i = b.iter().position(|x| x == "--append-system-prompt").unwrap();
         assert_eq!(b[i + 1], format!("{WRITING}\n\nCheck upgrade timing."));
@@ -1731,6 +1783,40 @@ mod tests {
         assert_eq!(cfg["mcpServers"]["sb"]["env"]["SB_REVIEW"], "r1");
         assert_eq!(cfg["mcpServers"]["sb"]["env"]["SB_DIR"], "/");
         assert_eq!(b.iter().filter(|x| *x == "--strict-mcp-config").count(), 1);
+        assert!(!b.contains(&"--system-prompt".to_owned()) && !b.contains(&"--tools".to_owned()));
+        // Lean: our short prompt replaces Claude Code's, with WRITING and the notes,
+        // and only the tools it reads with. The limits stay the same.
+        let c = args(&Run {
+            cwd: Path::new("/w"),
+            prompt: "q",
+            resume: None,
+            fork: false,
+            env: &[],
+            mcp: None,
+            dirs: &[],
+            web: &["github.com".into()],
+            search: false,
+            context: "Check upgrade timing.",
+            lean: true,
+        });
+        assert!(!c.contains(&"--append-system-prompt".to_owned()));
+        let i = c.iter().position(|x| x == "--system-prompt").unwrap();
+        assert!(c[i + 1].starts_with(LEAN) && c[i + 1].contains("Your working folder is /w.") && c[i + 1].ends_with(&format!("{WRITING}\n\nCheck upgrade timing.")));
+        let i = c.iter().position(|x| x == "--tools").unwrap();
+        assert_eq!(c[i + 1], "Read,Grep,Glob,WebFetch");
+        let i = c.iter().position(|x| x == "--disallowedTools").unwrap();
+        assert_eq!(c[i + 1], format!("{DENIED},WebSearch"));
+        assert_eq!(&c[..2], ["-p", "q"]);
+    }
+
+    #[test]
+    fn usage_reads_the_result_event() {
+        let u = usage_of(r#"{"type":"result","total_cost_usd":0.42,"num_turns":7,"duration_ms":9000,"duration_api_ms":8000,"usage":{"input_tokens":10,"cache_read_input_tokens":5000,"cache_creation_input_tokens":900,"output_tokens":300}}"#).unwrap();
+        assert_eq!(u["cost_usd"], 0.42);
+        assert_eq!(u["turns"], 7);
+        assert_eq!(u["cache_read"], 5000);
+        assert_eq!(u["output"], 300);
+        assert!(usage_of(r#"{"type":"system"}"#).is_none() && usage_of("x").is_none());
     }
 
     #[test]

@@ -619,7 +619,7 @@ impl Hub {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let config = self.config();
         let env = crate::connections::env(&config, &self.active_connection())?;
-        let run = review::Run { cwd: &dir, prompt, resume: None, fork: false, env: &env, mcp: None, dirs: &[], web: &[], search: false, context: "" };
+        let run = review::Run { cwd: &dir, prompt, resume: None, fork: false, env: &env, mcp: None, dirs: &[], web: &[], search: false, context: "", lean: self.config().review.lean_prompt };
         match review::run(&run, |_| {})? {
             review::Stream::Result { text, error: false, .. } => Ok(text),
             review::Stream::Result { text, .. } => Err(format!("Claude failed: {}", crate::proto::first_line(&text, 200))),

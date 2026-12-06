@@ -80,6 +80,10 @@ pub struct ReviewCfg {
     pub web_domains: Vec<String>,
     /// Lets the review agent use WebSearch.
     pub web_search: bool,
+    /// A test: every `claude -p` run of the app gets a short system prompt of its
+    /// own in place of Claude Code's default one, and only the tools it reads
+    /// with. Off: the default prompt, as before.
+    pub lean_prompt: bool,
 }
 
 impl Default for ReviewCfg {
@@ -96,6 +100,7 @@ impl Default for ReviewCfg {
             .map(String::from)
             .to_vec(),
             web_search: false,
+            lean_prompt: false,
         }
     }
 }
