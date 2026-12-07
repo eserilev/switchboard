@@ -135,6 +135,19 @@
     $('#view-today [data-mode="list"]').click();
     await upto(() => $("#view-today .tdsec"));
     check("To do goes back to the list", !$("#view-today .bdcard") && !!$("#view-today .tdjobs"));
+
+    // Don't do: a Later that never ends, in a Not doing fold of its own.
+    $('#view-today .tdrow[data-k^="sigp/lighthouse#3#"]').click();
+    await upto(() => $('#view-today .tdpanel [data-act="skip"]'));
+    $('#view-today .tdpanel [data-act="skip"]').click();
+    await upto(() => called("today_later").length);
+    const skip = called("today_later").at(-1)?.[1];
+    check("Don't do hides the row for good: a Later until year 9999", skip?.number === 3 && skip.until === 253402300799 && T.toasts.some((x) => x.startsWith("Not doing: ")), JSON.stringify(skip));
+    const now = Math.floor(Date.now() / 1000);
+    T.answers.today = { ...T.answers.today, later: [it(5, "reviews", "Review asked of you.", { later_until: 253402300799 }), it(6, "reviews", "Review asked of you.", { later_until: now + 3600 })] };
+    window.SBToday.draw();
+    await upto(() => $('[data-fold="Not doing"]'));
+    check("Not doing and Later are two folds", $('[data-fold="Not doing"] summary')?.textContent === "Not doing (1)" && $('[data-fold="Later"] summary')?.textContent === "Later (1)" && !!$('[data-fold="Not doing"] [data-act="back"]'), $('[data-fold="Not doing"]')?.textContent);
   } catch (e) {
     check("the checks ran to the end", false, String(e && e.stack ? e.stack : e));
   }

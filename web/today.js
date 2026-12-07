@@ -83,6 +83,11 @@
     </div>`;
   }
 
+  // Don't do is a Later that never ends (SPEC 39.2): the hub keeps it as `later_until`
+  // at the end of year 9999, so Undo and Bring back work as for Later.
+  const NEVER = 253402300799;
+  const never = (i) => (i.later_until || 0) >= NEVER;
+
   function panelHTML(i) {
     if (!i) return `<div class="tdempty">Pick a row to see why it is here.</div>`;
     const hidden = i.done_at || i.later_until;
@@ -93,8 +98,8 @@
       ? `<div class="tdlater" role="menu">${laterTimes().map(([l, t], n) => `<button class="btn" type="button" data-later="${t}"><kbd>${n + 1}</kbd> ${esc(l)}<small>${esc(when(t))}</small></button>`).join("")}</div>` : "";
     const acts = hidden
       ? `<button class="btn" type="button" data-act="back">Bring back now</button>`
-      : `<div class="tdacts"><button class="btn" type="button" data-act="done">Done <kbd>x</kbd></button><button class="btn" type="button" data-act="later" aria-expanded="${D.later === keyOf(i)}">Later <kbd>l</kbd></button></div>
-         <p class="tdnote">Done hides it until someone else acts on the PR. Later hides it until a time you pick.</p>${later}`;
+      : `<div class="tdacts"><button class="btn" type="button" data-act="done">Done <kbd>x</kbd></button><button class="btn" type="button" data-act="later" aria-expanded="${D.later === keyOf(i)}">Later <kbd>l</kbd></button><button class="btn" type="button" data-act="skip">Don't do <kbd>n</kbd></button></div>
+         <p class="tdnote">Done hides it until someone else acts on the PR. Later hides it until a time you pick. Don't do hides it for good, until you bring it back.</p>${later}`;
     return `${back}
       <div class="tdph"><span class="tdname">${ghA(i.url, `${i.repo}#${i.number}`)}</span>${sevChip(i)}${i.issue ? `<span class="tdtag">issue</span>` : ""}</div>
       <h2 class="tdtitle">${esc(i.title)}</h2>
@@ -283,11 +288,11 @@
           ${v.error ? `<div class="tderr" role="alert">${esc(v.error)}</div>` : ""}
           ${tell}
           ${sections}${empty}
-          ${fold("Done", v.done, (i) => { const why = v.done_why?.[`${i.repo.toLowerCase()}#${i.number}`]; return why ? `${why} · ${ago(i.done_at)}` : `done ${ago(i.done_at)}`; })}${fold("Later", v.later, (i) => `back ${when(i.later_until)}`)}${fold("Hidden by your notes", v.hidden || [], (i) => i.claude?.why || "", false)}${notesFold}
+          ${fold("Done", v.done, (i) => { const why = v.done_why?.[`${i.repo.toLowerCase()}#${i.number}`]; return why ? `${why} · ${ago(i.done_at)}` : `done ${ago(i.done_at)}`; })}${fold("Later", v.later.filter((i) => !never(i)), (i) => `back ${when(i.later_until)}`)}${fold("Not doing", v.later.filter(never), () => "you marked it Don't do")}${fold("Hidden by your notes", v.hidden || [], (i) => i.claude?.why || "", false)}${notesFold}
         </div>
         <aside class="tdpanel" aria-label="The selected item">${panelHTML(byKey(D.sel))}</aside>
       </div>
-      <footer class="tdkeys">j/k move · x done · l later · u undo · o open on GitHub · r review · t task · c tell Claude · g 1–9 job · + add a job</footer>`;
+      <footer class="tdkeys">j/k move · x done · l later · n don't do · u undo · o open on GitHub · r review · t task · c tell Claude · g 1–9 job · + add a job</footer>`;
     if (typed) {
       const inp = el.querySelector("#tdtellin");
       inp.value = typed.value;
@@ -312,7 +317,7 @@
     D.later = null;
     D.undo = { kind: "later", repo: i.repo, number: i.number, changed: changedOf(i) };
     await call("today_later", { repo: i.repo, number: i.number, changed: changedOf(i), until });
-    toast(`Later: ${name(i)}, back ${when(until)}. Press u to undo.`);
+    toast(until >= NEVER ? `Not doing: ${name(i)}. Press u to undo.` : `Later: ${name(i)}, back ${when(until)}. Press u to undo.`);
     step(1, true);
     await refresh();
   }
@@ -585,6 +590,7 @@
     const it = byKey(D.sel);
     if (act === "done") return done(it);
     if (act === "later") { D.later = D.later ? null : D.sel; return draw(); }
+    if (act === "skip") return later(it, NEVER);
     if (act === "back") return bringBack(it);
     if (act === "open") return open(it);
     if (act === "task") return makeTask(it).catch(() => {});
@@ -624,7 +630,7 @@
       return;
     }
     if (D.later && ["1", "2", "3"].includes(e.key)) { e.preventDefault(); return later(it, laterTimes()[Number(e.key) - 1][1]); }
-    const k = { j: () => step(1), ArrowDown: () => step(1), k: () => step(-1), ArrowUp: () => step(-1), x: () => done(it), l: () => { D.later = D.later ? null : D.sel; draw(); },
+    const k = { j: () => step(1), ArrowDown: () => step(1), k: () => step(-1), ArrowUp: () => step(-1), x: () => done(it), n: () => later(it, NEVER), l: () => { D.later = D.later ? null : D.sel; draw(); },
       u: () => undo(), o: () => open(it), r: () => review(it).catch(() => {}), t: () => makeTask(it).catch(() => {}), g: () => { D.g = true; }, c: () => focusTell(), "+": () => openForm(null),
       Escape: () => { if (D.later) { D.later = null; draw(); } } }[e.key];
     if (!k) return;

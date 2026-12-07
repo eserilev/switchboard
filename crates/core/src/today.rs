@@ -202,6 +202,10 @@ pub struct Pr {
     pub url: String,
     pub draft: bool,
     pub author: String,
+    /// The author is a maintainer of the repo: an owner, a member of its org or a
+    /// collaborator (GitHub's `authorAssociation`).
+    #[serde(default)]
+    pub author_team: bool,
     pub labels: Vec<String>,
     pub milestone: Option<String>,
     pub size: u64,
@@ -242,7 +246,7 @@ fn nodes(v: &Value) -> impl Iterator<Item = &Value> {
 
 /// The fields of a PR that the rules read (SPEC 39.6).
 pub const PR_FIELDS: &str = "number title url isDraft state createdAt updatedAt closedAt
-  author { login } repository { nameWithOwner }
+  author { login } authorAssociation repository { nameWithOwner }
   labels(first: 20) { nodes { name } } milestone { title }
   additions deletions mergeable reviewDecision baseRefName
   mergeQueueEntry { id }
@@ -307,6 +311,7 @@ pub fn parse_pr(n: &Value) -> Option<Pr> {
         url: s(&n["url"]),
         draft: n["isDraft"].as_bool().unwrap_or(false),
         author: s(&n["author"]["login"]),
+        author_team: matches!(n["authorAssociation"].as_str(), Some("OWNER" | "MEMBER" | "COLLABORATOR")),
         labels: nodes(&n["labels"]).map(|l| s(&l["name"])).collect(),
         milestone: n["milestone"]["title"].as_str().map(str::to_owned),
         size: n["additions"].as_u64().unwrap_or(0) + n["deletions"].as_u64().unwrap_or(0),
@@ -888,6 +893,9 @@ pub fn items(data: &Data, breaks: &[Break], ctx: &Ctx) -> Vec<Item> {
         if reasons.is_empty() {
             continue;
         }
+        if matches!(section, Section::Reviews | Section::Area) {
+            maintainer_first(pr, &mut reasons);
+        }
         reasons.sort_by_key(|r| std::cmp::Reverse(r.weight));
         // A PR of yours whose first problem is CI goes to its own section.
         let section = if section == Section::Mine && reasons[0].rule.starts_with("ci_") { Section::Ci } else { section };
@@ -1151,17 +1159,31 @@ pub fn watch_cards(data: &Data, ctx: &Ctx, list: &[Watch]) -> Vec<Card> {
     cards.into_iter().map(|(_, c)| c).collect()
 }
 
+/// The weight a maintainer's PR gets on top, in Reviews, your areas and Open to
+/// review: more than any other reason of those rows, so maintainers come first.
+const MAINTAINER: u32 = 40;
+
+/// A maintainer's PR ranks above the PRs of others with the same reasons.
+fn maintainer_first(pr: &Pr, reasons: &mut [Reason]) {
+    if pr.author_team {
+        for r in reasons.iter_mut() {
+            r.weight += MAINTAINER;
+        }
+    }
+}
+
 /// A row of Open to review. Older PRs rank higher; a tiny one with green CI is a
 /// quick win and says so.
 fn pool_item(pr: &Pr, ctx: &Ctx) -> Item {
     let days = ctx.now.saturating_sub(pr.created) / 86400;
     let mut tags = vec![];
-    let mut line = format!("Open {}, no review yet. {} by {}.", days_text(days), plural(pr.size as usize, "line", "lines"), pr.author);
+    let who = if pr.author_team { format!("{}, a maintainer", pr.author) } else { pr.author.clone() };
+    let mut line = format!("Open {}, no review yet. {} by {who}.", days_text(days), plural(pr.size as usize, "line", "lines"));
     if pr.size <= 30 && pr.checks_state == "SUCCESS" {
         tags.push("tiny".to_owned());
         line.push_str(" Quick review?");
     }
-    let weight = 5 + days.min(60) as u32 / 3 + if tags.is_empty() { 0 } else { 10 };
+    let weight = 5 + days.min(60) as u32 / 3 + if tags.is_empty() { 0 } else { 10 } + if pr.author_team { MAINTAINER } else { 0 };
     let at = pr.created;
     Item {
         repo: pr.repo.clone(),
@@ -1235,6 +1257,10 @@ pub fn rank(items: &mut [Item]) {
             .then(a.number.cmp(&b.number))
     });
 }
+
+/// `later_until` of Don't do: the end of year 9999. The row stays hidden until you
+/// bring it back (SPEC 39.2).
+pub const NEVER: u64 = 253_402_300_799;
 
 /// Done and Later of one PR, from the store.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
@@ -1688,6 +1714,24 @@ mod tests {
     }
 
     #[test]
+    fn maintainers_rank_first_in_open_to_review_and_reviews() {
+        let c = TodayCfg::default();
+        let old = Pr { created: NOW - 50 * DAY, ..pr(1, "outsider") };
+        let new = Pr { author_team: true, ..pr(2, "maint") };
+        let a = pool_item(&old, &ctx(&c));
+        let b = pool_item(&new, &ctx(&c));
+        assert!(b.reasons[0].weight > a.reasons[0].weight, "{} vs {}", b.reasons[0].weight, a.reasons[0].weight);
+        assert!(b.line.contains("maint, a maintainer"), "{}", b.line);
+        let mut r = vec![Reason { rule: "x".into(), line: String::new(), weight: 30, at: 0 }];
+        maintainer_first(&new, &mut r);
+        assert_eq!(r[0].weight, 30 + MAINTAINER);
+        maintainer_first(&old, &mut r);
+        assert_eq!(r[0].weight, 30 + MAINTAINER);
+        let n = json!({ "number": 5, "repository": { "nameWithOwner": "o/r" }, "author": { "login": "a" }, "authorAssociation": "MEMBER" });
+        assert!(parse_pr(&n).is_some_and(|p| p.author_team));
+    }
+
+    #[test]
     fn rank_orders_sections_weights_and_ages() {
         let mut a = pr(1, "me");
         a.decision = "APPROVED".into();
@@ -1730,6 +1774,10 @@ mod tests {
         let v = view(&all, &c, EVERYTHING, &seen, None, NOW);
         assert!(v.sections[0].items.is_empty() && v.later.len() == 1);
         assert_eq!(view(&all, &c, EVERYTHING, &seen, None, NOW + 2 * DAY).sections[0].items.len(), 1);
+        // Don't do hides for good: years later it is still in Later, at NEVER.
+        seen.insert(("o/r".to_owned(), 40), Seen { later_until: Some(NEVER), ..Seen::default() });
+        let v = view(&all, &c, EVERYTHING, &seen, None, NOW + 3650 * DAY);
+        assert!(v.sections.iter().all(|s| s.items.is_empty()) && v.later.len() == 1 && v.later[0].later_until == Some(NEVER));
     }
 
     #[test]
