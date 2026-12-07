@@ -1253,4 +1253,19 @@ mod tests {
         assert!(!today::TodayCfg::default().reads("eserilev/lighthouse"));
         assert!(today::TodayCfg::default().limit_repos().is_empty());
     }
+
+    #[test]
+    fn a_jobs_repo_counts_as_picked_beside_only() {
+        let mut cfg = today::TodayCfg { only: vec!["sigp/lighthouse".into()], ..Default::default() };
+        cfg.jobs.insert("Bug bounty".into(), today::JobCfg { repos: vec!["ethereum-bounty/lighthouse".into()], ..Default::default() });
+        assert!(cfg.reads("ethereum-bounty/lighthouse") && cfg.reads("sigp/lighthouse"));
+        assert_eq!(cfg.limit_repos(), ["ethereum-bounty/lighthouse", "sigp/lighthouse"]);
+        let t = crate::chat::epoch("2026-11-23T12:00:00Z").unwrap();
+        let (open, _, closed) = searches("eserilev", &cfg, t);
+        assert!(open.iter().all(|q| q.contains(" repo:ethereum-bounty/lighthouse") && q.contains(" repo:sigp/lighthouse")), "{open:?}");
+        assert!(closed.contains(" repo:ethereum-bounty/lighthouse"));
+        // A job alone, with no `only`, is picked too.
+        cfg.only.clear();
+        assert!(cfg.reads("ethereum-bounty/lighthouse") && !cfg.reads("sigp/lighthouse"));
+    }
 }

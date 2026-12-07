@@ -148,6 +148,12 @@
     window.SBToday.draw();
     await upto(() => $('[data-fold="Not doing"]'));
     check("Not doing and Later are two folds", $('[data-fold="Not doing"] summary')?.textContent === "Not doing (1)" && $('[data-fold="Later"] summary')?.textContent === "Later (1)" && !!$('[data-fold="Not doing"] [data-act="back"]'), $('[data-fold="Not doing"]')?.textContent);
+
+    // No repo picked: Today says so, and offers to pick one, not an empty list.
+    T.answers.today = { ...T.answers.today, picked: [], sections: [], done: [], later: [] };
+    window.SBToday.draw();
+    await upto(() => $("#view-today [data-addjob].btn"));
+    check("with no repo picked, Today says so and offers Pick a repo", $("#view-today .tdall")?.textContent.includes("you have picked none") && !!$("#view-today .tdall [data-addjob]") && !$("#view-today .tdsec"), $("#view-today .tdall")?.textContent);
   } catch (e) {
     check("the checks ran to the end", false, String(e && e.stack ? e.stack : e));
   }
