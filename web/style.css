@@ -1105,6 +1105,27 @@ a.ghpr:hover { color: var(--accent); border-bottom-color: var(--accent); }
 html { background: var(--bg); }
 body.phone { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); height: 100dvh; }
 
+/* ---------- Lenses (SPEC 44): the Plugins layout, with these parts ---------- */
+.lnitem { display: flex; flex-direction: column; gap: 3px; }
+.lnitem span { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lnbroken { padding: 6px 10px; color: var(--error); font-size: 11px; overflow-wrap: anywhere; }
+.lnadd { margin: 8px 10px 0; align-self: flex-start; }
+.lndesc { margin: 0; padding: 0 14px 10px; color: var(--soft); }
+.lnfacts { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px 12px; margin: 0; padding: 10px 14px; border-top: 1px solid var(--line); }
+.lnfacts dt { color: var(--muted); font-size: 12px; }
+.lnfacts dd { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.lnchip { padding: 2px 8px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; }
+.lnchip.mono { font: 11px/1.5 var(--mono); }
+.lntext { padding: 12px 14px 14px; border-top: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
+.lnform { display: flex; flex-direction: column; gap: 6px; padding-bottom: 14px; }
+.lnform > label, .lnform > input, .lnform > textarea, .lnform > fieldset, .lnform > .lnacts { margin: 0 14px; }
+.lnform > label { color: var(--muted); font-size: 12px; margin-top: 6px; }
+.lnform textarea { resize: vertical; font: inherit; }
+.lnkinds { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 6px 12px; align-items: center; border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px 10px; }
+.lnkinds legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
+.lnacts { display: flex; gap: 8px; margin-top: 10px !important; }
+.lnempty { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; max-width: 560px; }
+
 /* ---------- Plugins (SPEC 43) ---------- */
 .plugins { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 0; overflow: hidden; }
 .plside { border-right: 1px solid var(--line); background: var(--ground-2); padding: 14px 10px; display: flex; flex-direction: column; gap: 4px; min-height: 0; }

@@ -31,8 +31,8 @@
   check("tally lists needs before turn", /1 needs you.*1 your turn/.test($("#tally").textContent), $("#tally").textContent);
   check("ANSI is stripped from tails", !$("#board").textContent.includes("\x1b") && $("#board").textContent.includes("test result: ok"));
   // The shell (SPEC 33): a wide rail on the Board, one 52 px header, no tab bar.
-  check("the rail is wide on the Board, with Board, Tasks, Today, Work, Plugins and Reviews", document.body.classList.contains("rail-wide") && Math.round($("#rail").getBoundingClientRect().width) === 184
-    && $$("#tabs .nav").map((b) => b.querySelector(".nl").textContent).join() === "Board,Tasks,Today,Work,Plugins,Reviews" && $('#tabs [data-tab="board"]').getAttribute("aria-current") === "page",
+  check("the rail is wide on the Board, with Board, Tasks, Today, Work, Lenses, Plugins and Reviews", document.body.classList.contains("rail-wide") && Math.round($("#rail").getBoundingClientRect().width) === 184
+    && $$("#tabs .nav").map((b) => b.querySelector(".nl").textContent).join() === "Board,Tasks,Today,Work,Lenses,Plugins,Reviews" && $('#tabs [data-tab="board"]').getAttribute("aria-current") === "page",
     `${$("#rail").getBoundingClientRect().width} ${$$("#tabs .nav").map((b) => b.textContent).join("|")}`);
   check("the board header is 52 px, with the state chips and Next waiting", Math.round($("#bhead").getBoundingClientRect().height) === 52 && !!$('#tally [data-jump="needs"]') && !!$("#bnext") && !$("#bhead h1"));
   check("the leader shows only while it waits for its key", $("#leader").hidden);
@@ -2765,6 +2765,43 @@
     window.SBPlugins.D.page = "overview";
     await window.SBPlugins.refresh();
     check("with no gnomish-relay the page says how to get it", $("#view-plugins .plbody").textContent.includes("isn't installed"));
+    window.SB.setTab("board");
+    await wait(50);
+  }
+  // Lenses (SPEC 44): the library, a lens card, Add lens and Remove.
+  {
+    const $ = (s) => document.querySelector(s);
+    const all = (s) => [...document.querySelectorAll(s)];
+    const upto = async (ok) => { for (let i = 0; i < 40 && !ok(); i++) await wait(50); };
+    window.__lenses = { kinds: ["block_tree", "message_flow"], broken: [{ id: "old", error: "The head does not parse: expected =" }], lenses: [
+      { id: "prysm", title: "Compare with Prysm", description: "Where the PR differs from Prysm.", repos: ["sigp/lighthouse"], when: ["consensus/**"], sources: ["OffchainLabs/prysm@develop"], diagrams: [{ kind: "block_tree", when: "a change to fork choice" }], version: 3, text: "For each changed rule, find Prysm's code." },
+    ] };
+    window.SB.setTab("lenses");
+    await upto(() => $("#view-lenses .lncard"));
+    check("Lenses shows the library with its rail entry marked", !$("#view-lenses").hidden && $('#tabs [data-tab="lenses"]').getAttribute("aria-current") === "page" && all("#view-lenses .lnitem").length === 1);
+    const card = $("#view-lenses .lncard")?.textContent || "";
+    check("a lens card shows its title, version, repos, sources, diagrams and text", ["Compare with Prysm", "version 3", "sigp/lighthouse", "consensus/**", "OffchainLabs/prysm@develop", "block_tree when a change to fork choice", "find Prysm's code"].every((t) => card.includes(t)), card);
+    check("a lens file that does not parse is listed with its error", $("#view-lenses .lnbroken")?.textContent.includes("old.md: The head does not parse"));
+    $("#view-lenses .lnadd").click();
+    await upto(() => $("#ln-form"));
+    $("#ln-t").value = "Check the consensus spec";
+    $("#ln-x").value = "Compare every changed rule with the spec.";
+    $("#ln-r").value = "sigp/lighthouse, \n";
+    $("#ln-s").value = "~/specs";
+    $('#view-lenses [data-kind="message_flow"]').click();
+    check("a diagram's when opens with its kind", !$('#view-lenses [data-when="message_flow"]').disabled && $('#view-lenses [data-when="block_tree"]').disabled);
+    $("#ln-form").requestSubmit();
+    await upto(() => called("lens_save").length && $("#view-lenses .lncard"));
+    const sv = called("lens_save").at(-1)?.[1].lens;
+    check("Create lens saves it with an id from its title and the lists split", sv && sv.id === "check-the-consensus-spec" && JSON.stringify(sv.repos) === '["sigp/lighthouse"]' && JSON.stringify(sv.sources) === '["~/specs"]' && JSON.stringify(sv.diagrams) === '[{"kind":"message_flow","when":""}]', JSON.stringify(sv));
+    check("then the new lens shows, as version 1", $("#view-lenses .lncard h2")?.textContent === "Check the consensus spec" && $("#view-lenses .lncard").textContent.includes("version 1") && all("#view-lenses .lnitem").length === 2);
+    $('#view-lenses [data-remove="check-the-consensus-spec"]').click();
+    await upto(() => all("#view-lenses .lnitem").length === 1);
+    check("Remove takes the lens out, and says its notes stay", called("lens_remove").at(-1)?.[1].id === "check-the-consensus-spec" && $("#toast").textContent.includes("Its notes in reviews stay"), $("#toast").textContent);
+    window.__lenses = { kinds: [], broken: [], lenses: [] };
+    await window.SBLenses.refresh();
+    check("with no lens the page says what a lens is and offers Add lens", $("#view-lenses .lnempty")?.textContent.includes("A lens is one more angle") && !!$("#view-lenses .lnempty [data-new]"));
+    window.__lenses = null;
     window.SB.setTab("board");
     await wait(50);
   }

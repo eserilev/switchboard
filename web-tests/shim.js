@@ -172,6 +172,14 @@ window.__TAURI__ = {
         // Plugins (SPEC 43): a check sets what gnomish-relay prints.
         case "relay_state": return window.__relay ? structuredClone(window.__relay) : { installed: false };
         case "relay_answer": case "relay_folder": case "relay_rule_remove": return { said: "Done." };
+        // Lenses (SPEC 44): a check sets the library.
+        case "lens_list": return structuredClone(window.__lenses || { lenses: [], broken: [], kinds: ["block_tree", "message_flow"] });
+        case "lens_save": {
+          const l = { ...args.lens, version: ((window.__lenses?.lenses || []).find((x) => x.id === args.lens.id)?.version || 0) + 1 };
+          if (window.__lenses) window.__lenses.lenses = [...window.__lenses.lenses.filter((x) => x.id !== l.id), l].sort((a, b) => a.id.localeCompare(b.id));
+          return l;
+        }
+        case "lens_remove": if (window.__lenses) window.__lenses.lenses = window.__lenses.lenses.filter((x) => x.id !== args.id); return null;
         // Jobs from the window (SPEC 39.13.4).
         case "today_repo_check": return args.repo === "eb/lh" ? { ok: true, private: true, issues: 40, prs: 3, labels: ["Critical", "High", "Low", "wontfix", "Bug Bounty"], kind: "reports", severity: ["Critical", "High", "Low"], hide_labels: ["wontfix"] } : Promise.reject(`You can't read ${args.repo}, or it does not exist.`);
         case "today_job": return { name: args.name, old_name: args.name, repos: ["eb/lh"], read: ["issues"], scope: "all", kind: "reports", severity: ["High"], tag_labels: [], hide_labels: [], reply_days: 2 };

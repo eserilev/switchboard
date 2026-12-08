@@ -1214,7 +1214,7 @@ Not tested yet:
 
 ### 23.x Lenses (44), as built so far
 
-- Built: `lens.rs` (the files, the list, save, sources, picks), `hub_lens.rs` (the commands of 44.3.1) and the crate `lens-check` with its tests against plain models. The run: the prompt section, the args, the sources, `lens_run` and the `lenses` take check. Not built yet: the stale mark on a lens edit, delete or fetch (44.3, M4), the window, Add lens and cases. `models/lens.qnt` is done. Tested in units, not yet with a real `claude` run.
+- Built: `lens.rs` (the files, the list, save, sources, picks), `hub_lens.rs` (the commands of 44.3.1) and the crate `lens-check` with its tests against plain models. The run: the prompt section, the args, the sources, `lens_run` and the `lenses` take check. The window: the Lenses screen with the library and the form (44.5). Not built yet: the stale mark on a lens edit, delete or fetch (44.3, M4), the lens chips and notes in the review (44.4), Add lens with Claude, and cases. `models/lens.qnt` is done. Tested in units, not yet with a real `claude` run.
 - `lens-check` is written in the Aeneas subset, but its Lean proofs (L1 to L4) are not done yet, so it is not in `proofs/CRATES`.
 
 ## 24. Verified guide check
@@ -3792,7 +3792,7 @@ Why admin: a lens changes what every later review run reads, as `settings_save` 
 
 ### 44.5 Add lens
 
-Settings, or `+ Lens` and then Add lens, opens the lens library: each lens as a card with its title, description, repos and version. Add lens opens a chat with Claude, in the Ask pane's way (a `claude -p` with `WRITING`, read tools only):
+The rail has a Lenses screen, between Work and Plugins, in the Plugins layout. Its side column lists the lenses, and the files that do not parse with their error; the main part shows the picked lens as a card: its title, version, description, repos, the files that wake it, what it reads and fetches, its diagram kinds and its text, with Edit and Remove. With no lens, it says what a lens is and offers Add lens. Add lens and Edit open a form today: title, one line, what to look for, repos, files, code to read, pages and diagram kinds; its id is made from the title. The chat below replaces the form for Add lens; the form stays for small edits. Add lens opens a chat with Claude, in the Ask pane's way (a `claude -p` with `WRITING`, read tools only):
 
 1. You say what you need, in plain words.
 2. Claude asks what is unclear, at most a few short questions: which repo or branch to compare with, which parts of the code, how strict.
