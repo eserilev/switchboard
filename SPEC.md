@@ -1214,7 +1214,7 @@ Not tested yet:
 
 ### 23.x Lenses (44), as built so far
 
-- Built: `lens.rs` (the files, the list, save, sources, picks) and the crate `lens-check` with its tests against plain models. Not built yet: the prompt section, the args, the `lenses` take check, the window, Add lens, cases and the model.
+- Built: `lens.rs` (the files, the list, save, sources, picks) and the crate `lens-check` with its tests against plain models. Not built yet: the prompt section, the args, the `lenses` take check, the window, Add lens and cases. `models/lens.qnt` is done.
 - `lens-check` is written in the Aeneas subset, but its Lean proofs (L1 to L4) are not done yet, so it is not in `proofs/CRATES`.
 
 ## 24. Verified guide check
@@ -3766,7 +3766,7 @@ The lenses run in id order. The review header lists them as chips, with the comm
   - a take note may name its lens: `{severity, text, file, side, line, lens}`;
   - the guide's `take` gets `lenses: [{id, verdict, checked}]`, one entry for each lens that ran: `verdict` as a step's, and `checked`: what the lens looked at, in one sentence.
 - **The take check** (11.12) also refuses a note whose `lens` did not run, a lens that ran with no entry in `lenses`, and an entry for a lens that did not run.
-- **Same input, same prompt.** The prompt is a function of the PR, the base, the lens files and the source commits. A guide records the lens versions and source commits it was written with. Opening the review again never runs the lenses again; a new commit, a lens edit or a new pick marks the take "stale", as new commits do now (11.12), and Re-run runs them.
+- **Same input, same prompt.** The prompt is a function of the PR, the base, the lens files and the source commits. A guide records the lens versions and source commits it was written with. Opening the review again never runs the lenses again; a new commit, a lens edit, a lens delete, a source fetch or a new pick marks the take "stale", as new commits do now (11.12), and Re-run runs them.
 
 ### 44.4 In the review
 
@@ -3804,7 +3804,14 @@ The crate `lens-check` is proved in Lean with Aeneas (as 24.1). It stays in the 
 
 ### 44.8 Model
 
-`models/lens.qnt` (25): saves and edits of lenses, picks, source fetches, runs and Re-runs. It checks that a note always names the lens version and source commit of the run that wrote it, that an edit never changes an old note, that one run never mixes two versions of one lens, and that a deleted lens's notes hide but stay in the store.
+`models/lens.qnt` (25): saves and deletes of lenses, source fetches, runs that write lens notes, and the take that shows them. `scripts/check-models.sh` checks:
+
+- **M1.** Every note names the lens version and source commit that its run started with.
+- **M2.** A note is never changed or lost: an edit or a delete only hides it.
+- **M3.** One run never mixes two versions of one lens.
+- **M4.** A shown take whose lenses or source changed since its run says "stale".
+
+Each rule has a step with that rule off, which must fail: no stale mark on a save, delete or fetch; notes dropped with their lens; a note that reads the lens file again when it is written; a Finish that clears "stale" with no check. Finding: the first draft of 44.3 did not mark the take stale when a lens is deleted, so a take still counted a lens that was gone (M4). A delete now marks it.
 
 ### 44.9 Tests
 

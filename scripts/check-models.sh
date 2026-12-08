@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Check the Quint models: the permission flow (SPEC 25), review close (SPEC 26),
-# the load cycle of a local review (SPEC 26.1), the send of a review (SPEC 26.2), several windows (SPEC 29, 41.8), pairing (SPEC 41.4) and the phone app's
+# the load cycle of a local review (SPEC 26.1), the send of a review (SPEC 26.2), several windows (SPEC 29, 41.8), pairing (SPEC 41.4), lenses (SPEC 44.8) and the phone app's
 # pairing screen and link (SPEC 42).
 # SAMPLES sets the number of random runs for each step profile (default 100000).
 # STEPS sets the length of each run (default 50).
@@ -188,5 +188,28 @@ for w in NoPair NoRetryPair NoLink; do
 done
 for old in stepNoGuard stepStuckAfterFail stepUnpairNoReload; do
     phone_must_fail "$old" Always
+done
+
+# Lenses (SPEC 44.8). The witnesses must fail: the runs write notes, show a stale
+# take, and keep notes of a deleted lens. The old steps must fail: no stale mark
+# on a save, delete or fetch; notes dropped with their lens; a note that reads the
+# lens file again at its write; a Finish that clears stale with no check.
+quint typecheck lens.qnt
+echo "== lens step: $samples runs of $steps steps"
+quint run lens.qnt --step=step --invariants Always \
+    --max-samples="$samples" --max-steps="$steps" --verbosity=1
+lens_must_fail() {
+    if quint run lens.qnt --step="$1" --invariant="$2" --max-samples="$samples" \
+        --max-steps="$steps" --verbosity=0 > /dev/null 2>&1; then
+        echo "error: lens $1 $2 passed: the model lost that path" >&2
+        exit 1
+    fi
+    echo "== lens $1 $2 fails, as it must"
+}
+for w in NoNote NoStaleTake NoDeletedNote; do
+    lens_must_fail step "$w"
+done
+for old in stepNoMark stepDropNotes stepNoSnap stepFinishClears; do
+    lens_must_fail "$old" Always
 done
 echo "models ok"
