@@ -1215,7 +1215,7 @@ Not tested yet:
 ### 23.x Lenses (44), as built so far
 
 - Built: `lens.rs` (the files, the list, save, sources, picks), `hub_lens.rs` (the commands of 44.3.1) and the crate `lens-check` with its tests against plain models. The run: the prompt section, the args, the sources, `lens_run` and the `lenses` take check. The window: the Lenses screen with the library and the form (44.5). The review: the lens part of the inspector, the chip on a lens note, and the stale line on a lens edit, remove or pick (44.4). Add lens with Claude, a chat above the form (44.5). Not built yet: the stale mark on a source fetch, Try it, the chat on Edit, and cases (44.6). `models/lens.qnt` is done. Tested in units, not yet with a real `claude` run.
-- `lens-check` is written in the Aeneas subset, but its Lean proofs (L1 to L4) are not done yet, so it is not in `proofs/CRATES`.
+- `lens-check` is proved in Lean with Aeneas (L1 to L4, 44.7): `proofs/LensCheck`, listed in `proofs/CRATES`.
 
 ## 24. Verified guide check
 
@@ -3812,12 +3812,30 @@ A lens keeps its cases in `~/.config/switchboard/lenses/<id>.cases/`: one JSON f
 
 ### 44.7 Verified lens check
 
-The crate `lens-check` is proved in Lean with Aeneas (as 24.1). It stays in the Aeneas subset. It decides:
+The crate `lens-check` decides which lenses run and what they may add, and `proofs/LensCheck` proves it in Lean with Aeneas (as 24.1). It stays in the Aeneas subset and is in `proofs/CRATES`. The crate works on bytes.
 
-- **L1.** `matches(pattern, path)` never panics and agrees with the plain model of the glob in `Spec.lean`.
-- **L2.** `picks` returns exactly the lenses of 44.2, in id order, each once.
-- **L3.** `folder_ok` passes only an absolute folder with no `..` piece and no NUL, under one of the roots (the sources folder and the folders of `review.spec_clones`). `domain_ok` passes only a site of `review.web_domains`. `args` (11.2) adds a lens's folders and sites only through these two, and adds no tool: with lenses, the allowed and the denied tools are the same as with none.
-- **L4.** `answers_ok` accepts a guide take only when every lens that ran has exactly one entry, and every note's `lens` names one that ran.
+The definitions are in `proofs/LensCheck/Spec.lean`. They are written from 44.2 and this section, not from the Rust:
+
+- `partMatch`: one part of a pattern against one part of a path. `*` matches any bytes (none too); any other byte matches only itself.
+- `partsMatch`: a part that is exactly `**` matches any number of whole parts (none too); any other part matches one part by `partMatch`. `globMatch pattern path` splits both at `/`.
+- `Runs`: on for this PR, or not off, the repo in `repos` (ASCII case ignored), and `when` empty or some pattern matching some changed file.
+- `FolderOk`: starts with `/`, no `..` part, no NUL byte, and under a root: the root is not empty, and the folder is the root, or the root then `/` and more (a root that ends in `/` already has it).
+- `DomainOk`: not empty, and in the list with ASCII case ignored.
+- `AnswersOk ran entries notes`: each lens that ran is in `entries` exactly once, each entry ran, and each note's lens ran.
+
+The statements, in `Statements.lean`, for a pattern of at most `usize::MAX - 2` bytes and a path or folder of at most `usize::MAX - 1` (always true: the bytes are in memory):
+
+- **L1.** `matches(pattern, path)` never panics and equals `globMatch`.
+- **L2.** `picks` never panics, and gives one answer for each lens, in the order it gets them: lens `k` runs exactly when `Runs` says so. `lens.rs` gives the lenses in id order.
+- **L3.** `folder_ok` never panics, and passes a folder exactly when `FolderOk` holds for the roots it gets (the sources folder and the folders of `review.spec_clones`). `domain_ok` never panics, and passes a site exactly when `DomainOk` holds for `review.web_domains`.
+- **L4.** `answers_ok` never panics, and accepts exactly when `AnswersOk` holds.
+
+`partMatch` and `partsMatch` are each proved once through a plain match over any items (`LensCheck/Greedy.lean`): the scan with the last star and its mark, as Rust runs it, gives the same answer as the recursion.
+
+#### What stays trusted
+
+- `args` (11.2) adds a lens's folders and sites only through `folder_ok` and `domain_ok`, and adds no tool: with lenses, the allowed and the denied tools are the same as with none. That is plain code in `core`, with tests (44.9); it is not built yet (23.x).
+- A folder under a root reads only files under it. Symlinks in a source clone are not checked.
 
 `lens.rs` (the reader, the store of picks, the sources) is plain code with tests.
 
