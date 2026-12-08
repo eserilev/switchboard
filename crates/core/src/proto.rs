@@ -37,6 +37,16 @@ pub enum Request {
         review: String,
         points: Value,
     },
+    /// `diagram_show` of the Ask pane (SPEC 11.18): a diagram for the review window,
+    /// checked and drawn by the hub as the guide's diagrams are.
+    DiagramShow {
+        review: String,
+        #[serde(default)]
+        step: Option<String>,
+        #[serde(default)]
+        title: String,
+        diagram: Value,
+    },
     /// `sb resume <pane>`: starts a Claude pane again with its session, also one
     /// that runs. Its conversation stays; its tools, env and settings are new.
     Resume {

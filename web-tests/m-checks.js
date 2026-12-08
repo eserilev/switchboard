@@ -25,6 +25,7 @@
       { id: "s2", title: "Data column index: keep errors", what: "It returns the error now.", check: ["Do we want to log it too?"], take: { verdict: "change", notes: [note] }, ranges: [] },
     ] },
     steps: [{ id: "s1", checked: true, stale: false }], dismissed: [], drafts: [], threads: [], summary: "",
+    drawn: [{ at: 1, step: "s1", title: "Read errors", kind: "message_flow", mermaid: "sequenceDiagram\n  autonumber\n  participant a_A as Store\n  a_A->>a_A: read\n  a_A->>a_A: fail", play: { steps: 2, notes: [], boxes: [] } }],
     lenses: { lenses: [{ id: "redb", title: "Redb rules", version: 2, picked: true, on: null }, { id: "prysm", title: "Compare with Prysm", version: 1, picked: false, on: null }], stale: false },
   };
   const prs = { repos: ["sigp/lighthouse", "ethereum-bounty/lighthouse"], prs: [
@@ -349,6 +350,7 @@
   location.hash = "#review/r1/1";
   await wait(60);
   check("the hub's diagram of a step comes first, after the first paragraph", [...$$(".m-what > *")].map((x) => x.tagName + (x.textContent.includes("b_B --> b_A") ? "*" : "")).join() === "P,FIGURE*,FIGURE,P", [...$$(".m-what > *")].map((x) => x.tagName).join());
+  check("the Ask pane's diagram shows on the phone too, with its player", $("section.drawn .dlabel")?.textContent === "Claude drew · Read errors" && $("section.drawn .dpos")?.textContent === "All 2 steps", $("section.drawn")?.outerHTML);
   check("a mermaid block in a step is a diagram between its paragraphs", [...$$(".m-what figure.diagram")].some((f) => f.textContent.includes("flowchart LR")) && [...$$(".m-what > p")].map((p) => p.textContent).join("|") === "Before: it swallowed errors.|Now: it returns them.", $(".m-what")?.innerHTML);
   location.hash = "#review/r1/2/notes";
   await wait(400);

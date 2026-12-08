@@ -20,6 +20,11 @@ window.__data = {
   reviews: [{
     id: "r1", url: "https://github.com/sigp/lighthouse/pull/10071", repo: "sigp/lighthouse", number: 10071, title: "Add IL transactions", head: "ac92ae9aaaa", base: "b", base_ref: "unstable", tree: "/c/lighthouse-pr10071",
     status: "ready", error: null, new_head: null,
+    // A diagram of the Ask pane for step 2 (SPEC 11.18), and one for another step.
+    drawn: [
+      { at: 1, step: "s1", title: "Not this step", kind: "states", mermaid: "stateDiagram-v2\n  s_A --> s_B", play: null },
+      { at: 2, step: "s2", title: "Prep run race", kind: "message_flow", mermaid: "sequenceDiagram\n  autonumber\n  participant a_R as R1\n  a_R->>a_R: one\n  a_R->>a_R: two\n  a_R->>a_R: three", play: { steps: 3, notes: [], boxes: [] } },
+    ],
     guide: { steps: [
       { id: "s1", title: "Read the PR description", file: null, what: "The PR adds ILs.", check: ["slot - 1"] },
       { id: "s2", title: "Proposal path passes slot - 1", ranges: [{ file: "beacon_node/gloas.rs", side: "new", from: 11, to: 12 }, { file: "beacon_node/gloas.rs", side: "old", from: 11, to: 11 }], what: "Block production asks for the ILs of the slot **before** the proposal slot. ![leak](https://evil.example/x.png) [bad](javascript:window.__xss=4) [spec](https://example.com/spec)\n\n```mermaid\nflowchart LR\n  P --> A[\"A: <img src=x onerror=window.__xss=5>\"]\n```", mermaid: "flowchart RL\n  b_B --> b_A", check: ["The spec uses `slot - 1`. Does this match?", "What happens at slot 0?", "Slot 0 in the spec"],

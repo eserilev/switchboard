@@ -423,6 +423,17 @@
     check("guide markdown shows an image as text and keeps only http(s) links", !!w && !w.querySelector("img") && w.textContent.includes("leak") && !w.querySelector('a[href^="javascript"]') && !!w.querySelector('a[href="https://example.com/spec"]'), w?.innerHTML);
   }
   {
+    // A diagram of the Ask pane shows on its step, with a player for a message_flow.
+    const d = [...$$("#rguide section.drawn")];
+    check("the Ask pane's diagram shows on its step only, with its title", d.length === 1 && d[0].querySelector(".dlabel")?.textContent === "Claude drew · Prep run race", d.map((x) => x.textContent.slice(0, 40)).join("|"));
+    check("a message_flow has a player that starts on the whole diagram", d[0]?.querySelector(".dplay .dpos")?.textContent === "All 3 steps" && d[0].querySelector('[data-dact="prev"]').disabled, d[0]?.querySelector(".dplay")?.outerHTML);
+    d[0]?.querySelector('[data-dact="next"]').click();
+    $("#rguide section.drawn")?.querySelector('[data-dact="next"]').click();
+    check("› moves the player one step at a time", $("#rguide section.drawn .dpos")?.textContent === "Step 2 of 3", $("#rguide section.drawn .dpos")?.textContent);
+    $("#rguide section.drawn")?.querySelector('[data-dact="prev"]').click();
+    check("‹ moves back", $("#rguide section.drawn .dpos")?.textContent === "Step 1 of 3", $("#rguide section.drawn .dpos")?.textContent);
+  }
+  {
     // A ```mermaid block is a diagram; until Mermaid draws it, it shows its source as text.
     const f = [...$$("#rguide .what figure.diagram")].find((x) => x.textContent.includes("flowchart LR"));
     // The hub's diagram of the step (SPEC 11.18) comes right after the first paragraph.

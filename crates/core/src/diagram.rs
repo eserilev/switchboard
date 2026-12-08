@@ -84,6 +84,22 @@ pub fn render(d: &Value) -> Result<String, Vec<String>> {
     }
 }
 
+/// How a diagram plays step by step in the window: for a `message_flow`, the number
+/// of steps, and the step (from 1) that owns each note and each red box, in the order
+/// Mermaid draws them. The window draws the whole diagram once, so nothing moves, and
+/// frame k shows steps 1 to k and marks step k. Other kinds, and a diagram with a
+/// problem, do not play.
+pub fn play(d: &Value) -> Option<Value> {
+    if s(d, "kind") != Some("message_flow") || render(d).is_err() {
+        return None;
+    }
+    let steps = arr(d, "steps");
+    let owners = |f: &dyn Fn(&Value) -> bool| -> Vec<usize> { steps.iter().enumerate().filter(|(_, m)| f(m)).map(|(i, _)| i + 1).collect() };
+    let notes = owners(&|m| s(m, "note").is_some_and(|n| !n.trim().is_empty()));
+    let boxes = owners(&|m| m.get("wrong").and_then(Value::as_bool) == Some(true));
+    (steps.len() > 1).then(|| json!({"steps": steps.len(), "notes": notes, "boxes": boxes}))
+}
+
 /// Draws the diagram of each step into its `mermaid` field. A step with a bad
 /// diagram loses `diagram` and `mermaid`; the problems come back, one line each.
 /// The agent never sets `mermaid` itself.
@@ -95,6 +111,7 @@ pub fn apply(guide: &mut Value) -> Vec<String> {
     for (i, s) in steps.iter_mut().enumerate() {
         let Some(obj) = s.as_object_mut() else { continue };
         obj.remove("mermaid");
+        obj.remove("mermaid_play");
         let Some(d) = obj.get("diagram").cloned() else { continue };
         if d.is_null() {
             obj.remove("diagram");
@@ -104,6 +121,9 @@ pub fn apply(guide: &mut Value) -> Vec<String> {
         match render(&d) {
             Ok(m) => {
                 obj.insert("mermaid".into(), Value::String(m));
+                if let Some(p) = play(&d) {
+                    obj.insert("mermaid_play".into(), p);
+                }
             }
             Err(list) => {
                 obj.remove("diagram");
@@ -476,10 +496,9 @@ fn message_flow(d: &Value, errs: &mut Vec<String>) -> String {
             line += &format!("  Note over {over}: {}\n", esc(n));
         }
         if wrong {
-            o += &format!("  rect rgba(229, 146, 138, 0.16)\n{}  end\n", line.lines().map(|l| format!("  {l}\n")).collect::<String>());
-        } else {
-            o += &line;
+            line = format!("  rect rgba(229, 146, 138, 0.16)\n{}  end\n", line.lines().map(|l| format!("  {l}\n")).collect::<String>());
         }
+        o += &line;
     }
     o
 }
@@ -864,6 +883,25 @@ mod tests {
         let bad = json!({"kind": "message_flow", "actors": [{"id": "A"}], "steps": [{"from": "A", "to": "Q", "msg": ""}]});
         let e = render(&bad).unwrap_err().join("\n");
         assert!(e.contains("step 1: `to` \"Q\"") && e.contains("step 1: `msg` is empty"), "{e}");
+    }
+
+    #[test]
+    fn a_message_flow_says_which_step_owns_each_note_and_box() {
+        let ex = &examples()[1];
+        // Step 3 has the note and the red box.
+        assert_eq!(play(ex), Some(json!({"steps": 3, "notes": [3], "boxes": [3]})));
+        let d = json!({"kind": "message_flow", "actors": [{"id": "A"}, {"id": "B"}], "steps": [
+            {"from": "A", "to": "B", "msg": "one", "note": "n1"}, {"from": "B", "to": "A", "msg": "two", "wrong": true},
+            {"from": "A", "to": "B", "msg": "three", "note": " "}, {"from": "A", "to": "B", "msg": "four", "note": "n4", "wrong": true}]});
+        assert_eq!(play(&d), Some(json!({"steps": 4, "notes": [1, 4], "boxes": [2, 4]})));
+        assert_eq!(play(&d), play(&d.clone()));
+        // Other kinds, a broken diagram and one step do not play.
+        assert!(play(&examples()[0]).is_none() && play(&json!({"kind": "message_flow"})).is_none());
+        assert!(play(&json!({"kind": "message_flow", "actors": [{"id": "A"}], "steps": [{"from": "A", "to": "A", "msg": "x"}]})).is_none());
+        // A guide step with a message_flow gets its map; the agent cannot set one.
+        let mut g = json!({"steps": [{"id": "s1", "title": "t", "diagram": ex.clone(), "mermaid_play": {"steps": 99}}]});
+        assert!(apply(&mut g).is_empty());
+        assert_eq!(g["steps"][0]["mermaid_play"], json!({"steps": 3, "notes": [3], "boxes": [3]}));
     }
 
     #[test]

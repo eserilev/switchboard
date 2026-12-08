@@ -70,33 +70,135 @@
     return loading;
   }
 
-  // The HTML for one diagram. A drawn one comes back at once; a new one is a
-  // placeholder that shows its source until draw() runs.
-  function html(src) {
-    const key = String(src ?? "").trim();
-    const svg = done.get(key);
-    if (svg) return `<figure class="diagram" data-fit="1">${svg}</figure>`;
-    return `<figure class="diagram wait" data-src="${esc(key)}"><pre><code>${esc(key)}</code></pre></figure>`;
+  // A diagram that plays step by step (SPEC 11.18). The hub sends `play` for a
+  // message_flow: the number of steps, and the step that owns each note and red box.
+  // The window draws the whole diagram once, so nothing moves; step k shows steps 1
+  // to k, fades the rest, and marks step k in gold. Step 0 is the whole diagram. The
+  // step is kept in `pos`, so a repaint of the page keeps it.
+  const anims = new Map(); // key → { src, play }
+  const byFull = new Map(); // full source → play, for a ```mermaid block of a step
+  const pos = new Map(); // key → step
+  const timers = new Map(); // key → interval of Play
+  const PLAY_MS = 1400;
+  const hash = (t) => { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0; return h.toString(36); };
+  const wait = (tag, cls, src) => `<${tag} class="${cls} wait" data-src="${esc(src)}"><pre><code>${esc(src)}</code></pre></${tag}>`;
+
+  function player(key, n, k) {
+    const btn = (act, label, title, off) => `<button type="button" class="dbtn" data-dact="${act}" title="${title}"${off ? " disabled" : ""}>${label}</button>`;
+    return `<div class="dplay" data-dkey="${key}">${btn("play", timers.has(key) ? "❚❚ Pause" : "▶ Play", "Play the steps one by one")}${btn("prev", "‹", "The step before", k === 0)}${btn("next", "›", "The next step", k === n)}<span class="dpos">${k ? `Step ${k} of ${n}` : `All ${n} steps`}</span></div>`;
   }
+
+  // The HTML for one diagram. A drawn one comes back at once; a new one is a
+  // placeholder that shows its source until draw() runs. With `play`, a player.
+  function html(src, play) {
+    const full = String(src ?? "").trim();
+    const p = play?.steps ? play : byFull.get(full);
+    if (!p || !(p.steps > 1)) {
+      const svg = done.get(full);
+      return svg ? `<figure class="diagram" data-fit="1">${svg}</figure>` : wait("figure", "diagram", full);
+    }
+    const key = hash(full);
+    anims.set(key, { src: full, play: p });
+    const k = Math.min(pos.get(key) || 0, p.steps);
+    const svg = done.get(full);
+    const stage = svg ? `<div class="dstage" data-fit="1">${svg}</div>` : wait("div", "dstage", full);
+    return `<figure class="diagram anim" data-dkey="${key}">${stage}${player(key, p.steps, k)}</figure>`;
+  }
+
+  // The parts of message i (from 0) in Mermaid's sequence SVG: its text, its arrow
+  // and its number, in that order for each message. Notes and boxes come in the
+  // order of the statements. If the counts do not match, the diagram does not play.
+  function parts(svg, p) {
+    const q = (sel) => [...svg.querySelectorAll(sel)];
+    const texts = q("text.messageText"), lines = q(".messageLine0, .messageLine1"), nums = q("text.sequenceNumber");
+    const noteRects = q("rect.note"), noteTexts = q("text.noteText"), boxes = q("rect.rect");
+    const ok = texts.length === p.steps && lines.length === p.steps && nums.length === p.steps
+      && noteRects.length === (p.notes || []).length && boxes.length === (p.boxes || []).length;
+    return ok ? { texts, lines, nums, noteRects, noteTexts, boxes } : null;
+  }
+  function show(fig) {
+    const a = anims.get(fig.dataset.dkey);
+    const svg = fig.querySelector(".dstage svg");
+    if (!a || !svg) return;
+    const x = parts(svg, a.play);
+    if (!x) { fig.querySelector(".dplay")?.remove(); return; }
+    const k = pos.get(fig.dataset.dkey) || 0;
+    const seen = (step) => k === 0 || step <= k;
+    const mark = (el, step) => {
+      if (!el) return;
+      el.classList.toggle("dlater", !seen(step));
+      el.classList.toggle("dnow", k > 0 && step === k);
+    };
+    // The number's circle is a line of length 0 with a marker, right after the arrow.
+    const circle = (line) => { const n = line?.nextElementSibling; return n?.matches("line[marker-start]") ? n : null; };
+    for (let i = 0; i < a.play.steps; i++) for (const el of [x.texts[i], x.lines[i], circle(x.lines[i]), x.nums[i]]) mark(el, i + 1);
+    (a.play.notes || []).forEach((step, j) => { mark(x.noteRects[j], step); mark(x.noteTexts[j], step); });
+    (a.play.boxes || []).forEach((step, j) => mark(x.boxes[j], step));
+  }
+
+  // Shows step k of a player, in every copy of it on the page.
+  function go(key, k) {
+    const a = anims.get(key);
+    if (!a) return;
+    pos.set(key, Math.max(0, Math.min(k, a.play.steps)));
+    for (const f of document.querySelectorAll(`figure.diagram.anim[data-dkey="${key}"]`)) {
+      const bar = f.querySelector(".dplay");
+      if (bar) bar.outerHTML = player(key, a.play.steps, pos.get(key));
+      show(f);
+    }
+  }
+  function stop(key) {
+    clearInterval(timers.get(key));
+    timers.delete(key);
+  }
+  function play(key) {
+    const a = anims.get(key);
+    if (!a) return;
+    if (timers.has(key)) { stop(key); go(key, pos.get(key) || 0); return; }
+    const k = pos.get(key) || 0;
+    timers.set(key, setInterval(() => {
+      const next = (pos.get(key) || 0) + 1;
+      if (next >= a.play.steps) stop(key);
+      go(key, next);
+    }, PLAY_MS));
+    // From the whole diagram or the end, Play starts at step 1.
+    go(key, k === 0 || k === a.play.steps ? 1 : k + 1);
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest?.(".dplay [data-dact]");
+    if (!b) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const key = b.closest(".dplay").dataset.dkey;
+    const k = pos.get(key) || 0;
+    const n = anims.get(key)?.play.steps || 0;
+    if (b.dataset.dact === "play") return play(key);
+    stop(key);
+    if (b.dataset.dact === "next") go(key, Math.min(n, k + 1));
+    if (b.dataset.dact === "prev") go(key, Math.max(0, k - 1));
+  }, true);
 
   // A wide diagram shrinks to fit its box, but never below 80%: smaller text is hard
   // to read, so past that the box scrolls sideways.
   function fit(f) {
     const svg = f.querySelector("svg");
-    const room = f.clientWidth - 24;
+    const box = f.closest("figure.diagram") || f;
+    const room = box.clientWidth - 24;
     const w = svg?.viewBox?.baseVal?.width || svg?.getBoundingClientRect().width || 0;
     if (!svg || !w || room <= 0 || w <= room) return;
     svg.style.width = `${Math.max(room, Math.round(w * 0.8))}px`;
   }
 
+  const WAITING = "figure.diagram.wait, .dstage.wait";
+  const FITTING = "figure.diagram[data-fit], .dstage[data-fit]";
   let queued = false;
   function draw() {
     if (queued) return;
     queued = true;
     requestAnimationFrame(async () => {
       queued = false;
-      for (const f of document.querySelectorAll("figure.diagram[data-fit]")) { f.removeAttribute("data-fit"); fit(f); }
-      const figs = [...document.querySelectorAll("figure.diagram.wait:not([data-busy])")];
+      for (const f of document.querySelectorAll(FITTING)) { f.removeAttribute("data-fit"); fit(f); const a = f.closest("figure.diagram.anim"); if (a) show(a); }
+      const figs = [...document.querySelectorAll(`figure.diagram.wait:not([data-busy]), .dstage.wait:not([data-busy])`)];
       if (!figs.length) return;
       let mm;
       try { mm = await load(); } catch (_) { return; }
@@ -116,30 +218,45 @@
             continue;
           }
         }
-        // All figures with the same source get the SVG, also ones painted since.
-        for (const g of document.querySelectorAll("figure.diagram.wait")) {
-          if (g.dataset.src === key) { g.innerHTML = svg; g.classList.remove("wait"); g.removeAttribute("data-src"); g.removeAttribute("data-busy"); fit(g); }
+        // All placeholders with the same source get the SVG, also ones painted since.
+        for (const g of document.querySelectorAll(WAITING)) {
+          if (g.dataset.src === key) { g.innerHTML = svg; g.classList.remove("wait"); g.removeAttribute("data-src"); g.removeAttribute("data-busy"); fit(g); const a = g.closest("figure.diagram.anim"); if (a) show(a); }
         }
       }
     });
   }
 
   // Each paint of the page sets innerHTML, so a watch on the DOM finds new placeholders.
+  // A playing diagram gets its step at once, before the next frame: a repaint puts
+  // back a clean SVG, and a window in the background has no frames.
   new MutationObserver((list) => {
+    let more = false;
     for (const m of list) for (const n of m.addedNodes) {
-      if (n.nodeType === 1 && (n.matches?.("figure.diagram.wait, figure.diagram[data-fit]") || n.querySelector?.("figure.diagram.wait, figure.diagram[data-fit]"))) return draw();
+      if (n.nodeType !== 1) continue;
+      for (const f of n.matches?.("figure.diagram.anim") ? [n] : n.querySelectorAll?.("figure.diagram.anim") || []) show(f);
+      if (n.matches?.(`${WAITING}, ${FITTING}`) || n.querySelector?.(`${WAITING}, ${FITTING}`)) more = true;
     }
+    if (more) draw();
   }).observe(document.documentElement, { childList: true, subtree: true });
 
   // The text of a step with its diagram: the hub builds `mermaid` from the step's
-  // `diagram` (SPEC 11.18). It goes after the first paragraph, the opening sentence.
-  function place(what, mermaid) {
+  // `diagram` (SPEC 11.18), and `mermaid_play` for one that plays. It goes after the
+  // first paragraph, the opening sentence.
+  function place(what, mermaid, play) {
     const w = String(what ?? "");
     if (!mermaid) return w;
+    if (play?.steps) byFull.set(String(mermaid).trim(), play);
     const fence = "```mermaid\n" + String(mermaid).trim() + "\n```";
     const at = w.indexOf("\n\n");
     return at < 0 ? (w ? `${w}\n\n${fence}` : fence) : `${w.slice(0, at)}\n\n${fence}${w.slice(at)}`;
   }
 
-  window.sbDiagram = { html, draw, place };
+  // The diagrams the Ask pane drew (`diagram_show`) for a step: those for this step
+  // and those for the whole PR, newest first.
+  function drawn(list, step) {
+    const mine = (list || []).filter((d) => !d.step || d.step === step).slice().reverse();
+    return mine.map((d) => `<section class="drawn"><div class="dlabel">Claude drew${d.title ? ` · ${esc(d.title)}` : ""}</div>${html(d.mermaid, d.play)}</section>`).join("");
+  }
+
+  window.sbDiagram = { html, draw, place, drawn };
 })();

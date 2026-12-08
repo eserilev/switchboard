@@ -58,6 +58,8 @@ pub(crate) struct ReviewState {
     pub mentions: Vec<crate::mentions::Mention>,
     /// The places of the last `review_show` call. In memory only.
     pub show: Option<crate::hub_show::Show>,
+    /// The diagrams of the Ask pane (`diagram_show`), newest last. In memory only.
+    pub drawn: Vec<crate::hub_show::Drawn>,
     /// A local review: an agent's turn ended while the commits loaded, so one more
     /// snapshot runs when the load ends (`turn_snapshot`).
     pub pending_turn: bool,
@@ -95,6 +97,7 @@ impl ReviewState {
             commits: vec![],
             mentions: vec![],
             show: None,
+            drawn: vec![],
             pending_turn: false,
             lens_run: vec![],
             sync: Default::default(),
@@ -212,6 +215,8 @@ pub struct ReviewView {
     pub mentions: Vec<crate::mentions::Mention>,
     /// The places of the last `review_show` call.
     pub show: Option<crate::hub_show::Show>,
+    /// The diagrams of the Ask pane (SPEC 11.18), newest last.
+    pub drawn: Vec<crate::hub_show::Drawn>,
     /// A PR review: its drafts on GitHub, as a pending review (SPEC 11.8.1).
     pub sync: Option<crate::hub_sync::SyncView>,
     /// The lenses of the review, and whether the take is behind them (SPEC 44.4).
@@ -593,6 +598,7 @@ impl Hub {
             commits: r.commits.clone(),
             mentions: r.mentions.clone(),
             show: r.show.clone(),
+            drawn: r.drawn.clone(),
             lenses: {
                 let guide: Option<Value> = r.row.guide.as_deref().and_then(|g| serde_json::from_str(g).ok());
                 let files: Vec<String> = r.model.as_ref().map(|m| m.files.iter().filter_map(|f| f.new_path.clone().or(f.old_path.clone())).collect()).unwrap_or_default();

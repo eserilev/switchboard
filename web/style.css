@@ -632,7 +632,25 @@ figure.diagram svg { max-width: none; height: auto; }
 figure.diagram svg * { filter: none !important; }
 figure.diagram svg .node rect, figure.diagram svg rect.actor { rx: 6px; ry: 6px; }
 figure.diagram svg .edgeLabel, figure.diagram svg .edgeLabel * { font-size: 12px; }
-figure.diagram.wait pre, figure.diagram.bad pre { margin: 0; text-align: left; opacity: .6; }
+figure.diagram.wait pre, figure.diagram.bad pre, .dstage.wait pre, .dstage.bad pre { margin: 0; text-align: left; opacity: .6; }
+/* The player of a diagram that plays step by step. */
+figure.diagram.anim { text-align: left; }
+figure.diagram .dstage { text-align: center; overflow-x: auto; }
+.dplay { display: flex; align-items: center; gap: 6px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font: 12px/1.4 var(--body); color: var(--muted); }
+.dplay .dbtn { font: 600 12px/1 var(--body); color: var(--fg); background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; cursor: pointer; min-width: 30px; }
+.dplay .dbtn:hover:not(:disabled) { border-color: var(--accent); }
+.dplay .dbtn:disabled { opacity: .4; cursor: default; }
+.dplay .dpos { margin-left: 6px; font-variant-numeric: tabular-nums; }
+/* A step of a playing diagram: later steps fade, the current one is gold. */
+figure.diagram .dlater { opacity: .1; transition: opacity .35s; }
+/* The number circle is a marker of the arrow, and a marker does not fade with it. */
+figure.diagram svg line.dlater { marker-start: none !important; }
+figure.diagram svg text.dnow { fill: var(--accent) !important; font-weight: 700; }
+figure.diagram svg .dnow.messageLine0, figure.diagram svg .dnow.messageLine1 { stroke: var(--accent) !important; stroke-width: 2.5px !important; }
+figure.diagram svg rect.note.dnow { stroke: var(--accent) !important; }
+figure.diagram svg text, figure.diagram svg line, figure.diagram svg path, figure.diagram svg rect { transition: opacity .35s, fill .35s, stroke .35s; }
+section.drawn { margin: 12px 0; }
+section.drawn .dlabel { font: 600 12px/1.4 var(--body); color: var(--claude-fg); margin-bottom: 2px; }
 figure.diagram figcaption { margin-top: 8px; text-align: left; font: 12px/1.4 var(--body); color: var(--error); }
 .md blockquote { margin: .4em 0; padding-left: 10px; border-left: 3px solid var(--line); color: var(--muted); }
 .md a { color: var(--accent); text-decoration: none; cursor: pointer; }

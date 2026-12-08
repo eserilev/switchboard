@@ -25,6 +25,11 @@ const CONTEXT_ROWS: u32 = 15;
 pub const SHOW_TOOL: &str = "mcp__sb__review_show";
 pub const WORK_TOOL: &str = "mcp__sb__review_work";
 pub const CLIP_TOOL: &str = "mcp__sb__clipboard_copy";
+pub const DIAGRAM_TOOL: &str = "mcp__sb__diagram_show";
+
+/// The diagrams that the Ask pane drew for a review, newest last. In memory only.
+pub const MAX_DRAWN: usize = 8;
+const MAX_TITLE: usize = 80;
 
 /// The rules of the Ask pane, added to Claude Code's system prompt. One line: the
 /// command goes through tmux.
@@ -39,7 +44,8 @@ Use plain words: when a term is not common, use a plainer word or explain it in 
 When the full answer is long, give the short answer and one line on what more you can show. \
 When the reviewer asks you to hand work to an agent (fix it, send it to an agent, start work on this), call mcp__sb__review_work with the task: it starts a new agent in its own worktree on the PR's branch, and the task waits in that pane until the reviewer sends it. \
 Write the task so a new agent can act on it with no other context: what to change, where (path:line), and how to test it. Never send work to other sessions by other means. \
-When the reviewer asks you to copy something, call mcp__sb__clipboard_copy with the exact text: it reaches their own computer.";
+When the reviewer asks you to copy something, call mcp__sb__clipboard_copy with the exact text: it reaches their own computer. \
+When the reviewer asks for a diagram, or asks you to explain a race, an order of events, a fork or a change of state, call mcp__sb__diagram_show with a diagram in the same form as the guide's `diagram` field. Use the step the reviewer is on. A message_flow plays step by step in the window, so put the events in order and mark the step that goes wrong. If the tool returns errors, fix them and call it again. Then answer in text as well.";
 
 /// The mode of the Ask pane. The fork holds the guide prompt ("you only read"), so each
 /// mode says which rule holds now. One line each: they go through tmux.
@@ -62,6 +68,20 @@ pub struct Point {
     pub note: String,
     /// The PR changes a line of it.
     pub changed: bool,
+}
+
+/// A diagram of the Ask pane (`diagram_show`): drawn by the hub, as a guide's diagram.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Drawn {
+    /// New for each call, so the window can show the newest one once.
+    pub at: u64,
+    /// The guide step it is about; none for the whole PR.
+    pub step: Option<String>,
+    pub title: String,
+    pub kind: String,
+    pub mermaid: String,
+    /// How a `message_flow` plays step by step (`diagram::play`); none for the rest.
+    pub play: Option<Value>,
 }
 
 /// The places of the last `review_show` call. `at` is new for each call, so the
@@ -191,6 +211,7 @@ impl Hub {
         allow.push(SHOW_TOOL.into());
         allow.push(WORK_TOOL.into());
         allow.push(CLIP_TOOL.into());
+        allow.push(DIAGRAM_TOOL.into());
         let mode = if self.review_edits(id) { EDIT_SYSTEM } else { READ_SYSTEM };
         (Some(cfg.to_string()), Some(format!("{ASK_SYSTEM} {mode} {}", crate::review::WRITING)), allow)
     }
@@ -261,6 +282,30 @@ impl Hub {
             let at = millis().max(r.show.as_ref().map_or(0, |s| s.at + 1));
             r.show = Some(Show { at, points });
         }
+        self.emit_review(id);
+        Ok(())
+    }
+
+    /// `diagram_show`: checks the diagram as `guide_set_steps` does, and keeps it for
+    /// the window. A wrong one comes back to the agent with every problem.
+    pub fn diagram_show(&self, id: &str, step: Option<&str>, title: &str, diagram: &Value) -> Res<()> {
+        let mermaid = crate::diagram::render(diagram).map_err(|e| format!("The diagram was not shown. Fix these and call diagram_show again:\n{}", e.join("\n")))?;
+        let play = crate::diagram::play(diagram);
+        let title: String = title.trim().chars().take(MAX_TITLE).collect();
+        let kind = diagram.get("kind").and_then(Value::as_str).unwrap_or("").to_owned();
+        {
+            let mut reviews = self.reviews.lock().unwrap();
+            let r = reviews.get_mut(id).ok_or("the review is closed")?;
+            // Only a step of this guide; another name means the whole PR.
+            let guide: Value = r.row.guide.as_deref().and_then(|g| serde_json::from_str(g).ok()).unwrap_or(Value::Null);
+            let ids: Vec<&str> = guide["steps"].as_array().into_iter().flatten().filter_map(|x| x["id"].as_str()).collect();
+            let step = step.filter(|s| ids.contains(s)).map(str::to_owned);
+            let at = millis().max(r.drawn.last().map_or(0, |d| d.at + 1));
+            r.drawn.push(Drawn { at, step, title, kind, mermaid, play });
+            let extra = r.drawn.len().saturating_sub(MAX_DRAWN);
+            r.drawn.drain(..extra);
+        }
+        tracing::info!(target: "sb::review", review = id, "diagram_show");
         self.emit_review(id);
         Ok(())
     }

@@ -2031,6 +2031,10 @@ impl Hub {
                 Ok(()) => Ack::ok(),
                 Err(err) => Ack::err(err),
             }),
+            Request::DiagramShow { review, step, title, diagram } => json!(match self.diagram_show(&review, step.as_deref(), &title, &diagram) {
+                Ok(()) => Ack::ok(),
+                Err(err) => Ack::err(err),
+            }),
             Request::Resume { pane } => json!(match self.resume(&pane) {
                 Ok(()) => Ack::ok(),
                 Err(err) => Ack::err(err),
@@ -2352,6 +2356,7 @@ fn request_kind(r: &Request) -> &'static str {
         Request::Clip { .. } => "clip",
         Request::GuideUpdate { .. } => "guide_update",
         Request::ReviewShow { .. } => "review_show",
+        Request::DiagramShow { .. } => "diagram_show",
         Request::ReviewWork { .. } => "review_work",
         Request::Resume { .. } => "resume",
         Request::Task { .. } => "task",

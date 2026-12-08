@@ -177,6 +177,18 @@ pub fn ask_tools() -> Value {
             },
             "required": ["task"]
         }
+    }, {
+        "name": "diagram_show",
+        "description": "Show the reviewer a diagram in the review window, drawn by the app the same way every time. The diagram has the same form as the guide's `diagram` field: kind block_tree, message_flow, states, checkpoints or slot_timeline, with the same fields and limits. A message_flow plays step by step. A wrong diagram comes back with every problem; fix them and call again.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "title": { "type": "string", "description": "A few words on what it shows, for example \"Prep run race on a new head\"." },
+                "step": { "type": "string", "description": "The id of the guide step it is about, such as s3. Leave out for the whole PR." },
+                "diagram": { "type": "object", "properties": { "kind": { "type": "string", "enum": switchboard_core::diagram::KINDS } }, "required": ["kind"] }
+            },
+            "required": ["title", "diagram"]
+        }
     }, clip_tool()])
 }
 
@@ -390,6 +402,12 @@ pub fn handle(
                 "review_show" if ask => Some(Request::ReviewShow {
                     review: review.into(),
                     points: args.get("points").cloned().unwrap_or(Value::Null),
+                }),
+                "diagram_show" if ask => Some(Request::DiagramShow {
+                    review: review.into(),
+                    step: args.get("step").and_then(Value::as_str).map(str::to_owned),
+                    title: args.get("title").and_then(Value::as_str).unwrap_or("").into(),
+                    diagram: args.get("diagram").cloned().unwrap_or(Value::Null),
                 }),
                 "review_work" if ask => Some(Request::ReviewWork {
                     review: review.into(),
@@ -670,7 +688,7 @@ mod tests {
         let msg = |id: u32, name: &str, args: Value| json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":name,"arguments":args}});
         let r = handle(&json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}), "r3", Path::new("."), true, &call).unwrap();
         let names: Vec<&str> = r["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, vec!["review_show", "review_work", "clipboard_copy"]);
+        assert_eq!(names, vec!["review_show", "review_work", "diagram_show", "clipboard_copy"]);
         // The guide tools and git are refused by name, and nothing goes to the app.
         for (name, args) in [
             ("guide_set_steps", json!({"steps": []})),
@@ -697,6 +715,31 @@ mod tests {
         let r = handle(&msg(5, "review_show", json!({ "points": [{"file": "../x", "line": 1}] })), "r3", Path::new("."), true, &no).unwrap();
         assert_eq!(r["result"]["isError"], true);
         assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("leaves the review"));
+    }
+
+    #[test]
+    fn diagram_show_sends_the_diagram_to_the_app() {
+        let sent = std::cell::RefCell::new(vec![]);
+        let call = |req: Request| {
+            sent.borrow_mut().push(req);
+            Ok(Ack::ok())
+        };
+        let d = json!({"kind": "message_flow", "actors": [{"id": "R"}], "steps": [{"from": "R", "to": "R", "msg": "read the counter"}]});
+        let msg = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"diagram_show","arguments":{"title":"Race","step":"s2","diagram":d}}});
+        let r = handle(&msg, "r3", Path::new("."), true, &call).unwrap();
+        assert_eq!(r["result"]["isError"], false, "{r}");
+        match &sent.borrow()[0] {
+            Request::DiagramShow { review, step, title, diagram } => assert_eq!((review.as_str(), step.as_deref(), title.as_str(), diagram), ("r3", Some("s2"), "Race", &d)),
+            other => panic!("{other:?}"),
+        }
+        // The guide session has no diagram_show; its diagrams go in the guide.
+        let r = handle(&msg, "r3", Path::new("."), false, &call).unwrap();
+        assert_eq!(r["result"]["isError"], true);
+        // The hub's problems go back to the agent, so it can fix them.
+        let no = |_: Request| Ok(Ack::err("The diagram was not shown. Fix these and call diagram_show again:\nstep 1: `to` \"Q\" is not an id of the diagram"));
+        let r = handle(&msg, "r3", Path::new("."), true, &no).unwrap();
+        assert_eq!(r["result"]["isError"], true);
+        assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("is not an id"));
     }
 
     #[test]

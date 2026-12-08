@@ -605,7 +605,8 @@
     const changed = put(g, `
       <div class="eyebrow">Step ${l.cur + 1} of ${steps(r).length}</div>
       <h4>${mdi(s.title)}</h4>
-      ${s.what || s.mermaid ? `<div class="what md">${md(window.sbDiagram ? window.sbDiagram.place(s.what, s.mermaid) : s.what)}</div>` : ""}
+      ${s.what || s.mermaid ? `<div class="what md">${md(window.sbDiagram ? window.sbDiagram.place(s.what, s.mermaid, s.mermaid_play) : s.what)}</div>` : ""}
+      ${window.sbDiagram ? window.sbDiagram.drawn(r.drawn, s.id) : ""}
       ${s.why ? `<p class="lead md">${mdi(whyLead(s.why))}</p>` : ""}
       ${s.check?.length ? `<div class="cklabel">${s.check_answers?.length ? "What Claude looked into" : "For you to decide"}</div><ul class="checks md">${s.check.map((c, i) => {
         const a = s.check_answers?.[i] ? answerParts(s.check_answers[i]) : null;
