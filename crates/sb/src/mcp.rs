@@ -65,7 +65,13 @@ pub fn tools() -> Value {
             "take": take.clone(),
             "ranges": { "type": "array", "items": range, "description": "Every changed line of the PR must be in some range." },
             "files": { "type": "array", "items": { "type": "string" }, "description": "Binary files this step covers." },
-            "context": { "type": "array", "items": { "type": "string" } }
+            "context": { "type": "array", "items": { "type": "string" } },
+            "diagram": {
+                "type": "object",
+                "description": "A diagram that the app draws, as data. The prompt lists the kinds and their fields. A wrong one comes back as an error. Never write Mermaid in the text.",
+                "properties": { "kind": { "type": "string", "enum": switchboard_core::diagram::KINDS } },
+                "required": ["kind"]
+            }
         },
         "required": ["id", "title"]
     });

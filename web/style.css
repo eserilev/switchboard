@@ -627,8 +627,8 @@ tr.gap .hidden { color: var(--muted); font-size: 11px; }
 .md pre { margin: .4em 0 .7em; padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; }
 .md pre code { background: none; border: 0; padding: 0; font-size: 12px; white-space: pre; }
 /* A diagram from the agent (web/diagram.js). The source shows until Mermaid draws it. */
-figure.diagram { margin: .6em 0 .9em; padding: 14px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; text-align: center; }
-figure.diagram svg { max-width: 100%; height: auto; }
+figure.diagram { margin: .6em 0 .9em; padding: 14px 12px; max-width: 100%; box-sizing: border-box; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; text-align: center; }
+figure.diagram svg { max-width: none; height: auto; }
 figure.diagram svg * { filter: none !important; }
 figure.diagram svg .node rect, figure.diagram svg rect.actor { rx: 6px; ry: 6px; }
 figure.diagram svg .edgeLabel, figure.diagram svg .edgeLabel * { font-size: 12px; }

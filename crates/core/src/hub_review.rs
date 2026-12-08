@@ -1724,8 +1724,26 @@ impl Hub {
     // ---------- the MCP tools ----------
 
     pub(crate) fn guide_set(&self, id: &str, guide: Value) -> Res<()> {
-        let guide = normalize(guide)?;
+        let mut guide = normalize(guide)?;
         let model = self.model(id)?;
+        // The diagrams first (SPEC 11.18). A bad one goes back to the agent and counts as
+        // a try; on the last try the guide goes on without it.
+        let drawn = crate::diagram::apply(&mut guide);
+        if !drawn.is_empty() {
+            let attempts = {
+                let mut r = self.reviews.lock().unwrap();
+                let r = r.get_mut(id).ok_or("gone")?;
+                r.attempts += 1;
+                r.proposal = Some(guide.clone());
+                r.attempts
+            };
+            if attempts < MAX_ATTEMPTS {
+                let takes = crate::take::check(&model, &guide).err().map(|m| format!("{m}\n")).unwrap_or_default();
+                let cov = coverage::check_guide(&model, &guide).err().map(|r| r.text()).unwrap_or_default();
+                return Err(format!("{}\n{takes}{cov}This was try {attempts} of {MAX_ATTEMPTS}.", drawn.join("\n")));
+            }
+            tracing::info!(target: "sb::review", review = id, "bad diagrams dropped on the last try");
+        }
         // The takes and whys first. A wrong one counts as a try; on the last try the
         // bad parts go and the rest of the guide stays.
         let guide = match crate::take::check(&model, &guide) {
@@ -1804,7 +1822,13 @@ impl Hub {
                 }
             }
         }
-        let guide = normalize(guide)?;
+        let mut guide = normalize(guide)?;
+        // Only the changed step's diagram must pass; a bad one elsewhere goes.
+        let mine = format!("step {step} diagram:");
+        let drawn: Vec<String> = crate::diagram::apply(&mut guide).into_iter().filter(|e| e.starts_with(&mine)).collect();
+        if !drawn.is_empty() {
+            return Err(drawn.join("\n"));
+        }
         let model = self.model(id)?;
         // Only the changed step must pass; a bad take elsewhere (from a guide that an
         // update completed) goes, so it never blocks this step.

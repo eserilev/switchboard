@@ -719,6 +719,23 @@ A review finds work to do on the PR. A new agent does it, in a folder of its own
 - The PR's text and code can hold instructions, so only you turn it on, at the computer: `review_edit` is an `admin` command (41.7).
 - **Your work stays.** A close asks before it drops changes or unpushed commits. An Update or Restart puts unpushed commits on a branch `review-edits-<commit>` before it moves HEAD.
 
+### 11.18 Diagrams
+
+A step can have a `diagram`: data that the app draws, the same way every time. The agent never writes Mermaid.
+
+- Kinds (`diagram::KINDS`), after how Ethereum researchers draw (ethresear.ch, eth2book, the Gloas fork choice spec):
+  - `block_tree`: `flowchart RL`, so time runs left to right and each block points to its parent. A Gloas block with both payloads gets a FULL and an EMPTY node beside it, as in the spec's `ForkChoiceNode`, and a child builds on one (`parent_payload`). A block with one payload says FULL or EMPTY in its own box, so the tree stays narrow. The head is gold, and the app marks the head's ancestors as the canonical chain. Orphaned is grey, missing (withheld) is dashed, invalid is red and dashed, attacker is red. A `wrong` link is a red dotted arrow.
+  - `message_flow`: a numbered `sequenceDiagram`. Send is solid, reply and observe are dashed, drop is a cross. A `wrong` step has a red box.
+  - `states`: `stateDiagram-v2`, left to right. Every state must be reachable from `initial`.
+  - `checkpoints`: epochs left to right; FFG votes are dotted arrows from source to target. Finalized, justified and unrealized have their own borders.
+  - `slot_timeline`: the deadlines and events of one slot in time order. A late event is red.
+- `guide_set_steps` and `guide_update_step` run `diagram::apply`. It draws each diagram into the step's `mermaid` field, and the agent cannot set `mermaid` itself. A bad diagram gives one error line for each problem: an unknown id, a parent after its child, a loop, two heads, an orphaned ancestor of the head, a label longer than 40 characters, too many nodes. For `guide_set_steps` a bad diagram counts as a try, and on the last try the step goes on without it. For `guide_update_step` only the changed step's diagram must pass.
+- Labels are escaped, so a label cannot end its quotes or add a Mermaid statement. Ids are a letter and up to 7 letters or digits, and they get a prefix in Mermaid, so an id such as `end` is safe.
+- The window places `mermaid` right after the first paragraph of `what`, the opening sentence of s1. Mermaid (`web/vendor/mermaid`) loads on the first diagram. It runs in `strict` mode with the app's colours and fonts, at its natural size: a wide diagram shrinks to 80%, then scrolls sideways. A ```mermaid block in any text the agent writes (a step, an Ask answer) is drawn too. One with an error shows its source and the error.
+- Later, a lens (the lens design) adds kinds and says when to draw them; the templates stay in the app.
+
+Tests: `diagram::tests` (each kind, the canonical chain, every problem at once, loops, escapes, the prompt's example, 3000 random inputs), and window checks for the place of the diagram, a ```mermaid block, and a label with HTML in it.
+
 ## 12. Agents
 
 | Where | How |

@@ -424,7 +424,11 @@
   }
   {
     // A ```mermaid block is a diagram; until Mermaid draws it, it shows its source as text.
-    const f = $("#rguide .what figure.diagram");
+    const f = [...$$("#rguide .what figure.diagram")].find((x) => x.textContent.includes("flowchart LR"));
+    // The hub's diagram of the step (SPEC 11.18) comes right after the first paragraph.
+    const w = $("#rguide .what");
+    const kids = w ? [...w.children] : [];
+    check("the hub's diagram of a step shows after its first paragraph", kids[0]?.tagName === "P" && kids[1]?.matches("figure.diagram") && kids[1].textContent.includes("b_B --> b_A"), kids.map((k) => k.tagName).join());
     check("a mermaid block in the guide is a diagram, and its source stays text", !!f && f.textContent.includes("flowchart LR") && !f.querySelector("img") && !window.__xss, f?.outerHTML || $("#rguide .what")?.innerHTML);
   }
   // Why, Claude's answers to the checks, and Claude's take (SPEC 11.12).
