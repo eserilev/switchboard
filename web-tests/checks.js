@@ -467,11 +467,39 @@
     check("a late event is red in the chart and the list", tl.querySelector('.tlev[data-n="3"]').classList.contains("late") && tl.querySelector('.tllegend li[data-n="3"]').classList.contains("late"));
     tl.querySelector('.tlev[data-n="2"]').dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
     check("a hover on a point lights up its row in the list", tl.querySelector('.tllegend li[data-n="2"]').classList.contains("hot") && !tl.querySelector('.tllegend li[data-n="1"]').classList.contains("hot"));
-    check("the timeline fits its box", tl.querySelector(".tlsvg").getBoundingClientRect().width <= tl.querySelector(".tlstage").clientWidth + 1);
+    check("the timeline fits its box", tl.querySelector(".tlsvg").getBoundingClientRect().width <= tl.querySelector(".laystage").clientWidth + 1);
       box.style.width = "420px";
       window.sbDiagram.draw();
       await wait(150);
       check("a narrower box lays it out again at its width", tl.querySelector(".tlsvg").getAttribute("width") <= 420 && none([...tl.querySelectorAll(".tlev circle")]), tl.querySelector(".tlsvg").getAttribute("width"));
+      box.remove();
+    }
+    {
+      const box = document.createElement("div");
+      box.style.width = "900px";
+      box.innerHTML = window.sbDiagram.html("%%sb-tree\n" + JSON.stringify({ pos_name: "slot", nodes: [
+        { id: "G", pos: 0, parts: ["EMPTY"], status: "canon", tags: [] },
+        { id: "P", pos: 1, parent: "G", parts: ["FULL"], status: "normal", tags: [], label: "payload <b>invalidated</b>" },
+        { id: "B", pos: 2, parent: "P", parent_part: "FULL", parts: [], status: "missing", tags: [], label: "B's bid.block_hash = A's payload hash" },
+        { id: "A", pos: 3, parent: "G", parts: ["FULL", "EMPTY"], status: "canon", tags: [] },
+        { id: "C", pos: 5, parent: "A", parent_part: "FULL", parts: [], status: "head", tags: ["40%", "+boost"] }],
+      links: [{ from: "B", to: "A", to_part: "FULL", wrong: true, label: "old lookup" }] }));
+      document.body.appendChild(box);
+      await wait(50);
+      const tr = box.querySelector("figure.diagram.tree");
+      const node = (id) => [...tr.querySelectorAll(".trnode")].find((g) => g.querySelector(".trid")?.textContent === id);
+      const x = (id) => node(id)?.querySelector(".trbox").getBoundingClientRect().left;
+      const y = (id) => { const r = node(id)?.querySelector(".trbox").getBoundingClientRect(); return r && Math.round(r.top + r.height / 2); };
+      check("a block tree puts each block in the column of its slot, left to right", x("G") < x("P") && x("P") < x("B") && x("B") < x("A") && x("A") < x("C"), ["G", "P", "B", "A", "C"].map(x).join());
+      check("an empty slot keeps its column", [...tr.querySelectorAll(".trruler")].map((t) => t.textContent).join() === "slot 0,slot 1,slot 2,slot 3,slot 4,slot 5");
+      check("the head's chain is the top row, and a fork gets its own row", y("G") === y("A") && y("A") === y("C") && y("P") > y("G") && y("B") === y("P"), ["G", "P", "B", "A", "C"].map(y).join());
+      const boxes = [...tr.querySelectorAll(".trbox")].map((b) => b.getBoundingClientRect());
+      check("no two blocks overlap", boxes.every((a, i) => boxes.every((b, j) => i === j || !(a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom))));
+      check("a block with two payloads has two ports", node("A")?.querySelectorAll(".trport").length === 2);
+      check("one arrow per parent and one per link; the wrong link is red", tr.querySelectorAll(".tredge").length === 4 && tr.querySelectorAll(".trlink.wrong").length === 1);
+      check("a label is text, not HTML", !tr.querySelector(".trsvg b") && tr.querySelector(".trsvg").textContent.includes("<b>invalidated</b>"));
+      check("the key lists only the statuses that show", [...tr.querySelectorAll(".trkey")].map((k) => k.textContent).join() === "head,the head's chain,missing (withheld)");
+      check("the key does not take the header's style", getComputedStyle(tr.querySelector(".trkey")).height !== "52px");
       box.remove();
     }
     // Expand shows the diagram alone over the window; its player is the same player.

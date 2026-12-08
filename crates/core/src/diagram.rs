@@ -56,8 +56,6 @@ const CHECKPOINT_STATES: [&str; 4] = ["finalized", "justified", "unrealized", "n
 // The colours of the app (web/style.css): must red, done green, accent gold, muted grey.
 const RED: &str = "#e5928a";
 const GREEN: &str = "#6cbb92";
-const GOLD: &str = "#d9b56c";
-const GREY: &str = "#8b95a6";
 
 /// Draws a diagram, or returns every problem with it.
 pub fn render(d: &Value) -> Result<String, Vec<String>> {
@@ -350,97 +348,63 @@ fn block_tree(d: &Value, errs: &mut Vec<String>) -> String {
         return String::new();
     }
 
-    // A block with both payloads gets a FULL and an EMPTY node beside it, as in the
-    // spec's fork choice. A block with one payload says it in its own box: that keeps
-    // the tree narrow, and a child or link that points at the payload points at the box.
-    let split: HashSet<&str> = list.iter().zip(blocks).filter(|(_, b)| s(b, "payload") == Some("both")).map(|(id, _)| id.as_str()).collect();
-    let node = |t: &str| match t.split_once('.') {
-        Some((b, p)) if split.contains(b) => format!("b_{b}_{p}"),
-        Some((b, _)) => format!("b_{b}"),
-        None => format!("b_{t}"),
-    };
-    let mut o = String::from("flowchart RL\n");
-    for (id, b) in list.iter().zip(blocks) {
-        let mut text = match b.get("slot").and_then(Value::as_u64) {
-            Some(n) => format!("{id} · slot {n}"),
-            None => id.clone(),
+    // The window lays the tree out itself (diagram.js `treeSvg`, SPEC 11.18): Mermaid
+    // places a node by its depth, so a block of slot 2 could land right of slot 4.
+    // This is its input after the line `%%sb-tree`, in general terms: a node has a
+    // position (its slot), a parent, parts (its payloads) and a status. The head's
+    // ancestors get the status "canon". The words "slot", "FULL" and "EMPTY" are data.
+    let part = |p: &str| p.to_ascii_uppercase();
+    let nodes: Vec<Value> = list.iter().zip(blocks).map(|(id, b)| {
+        let mut n = json!({"id": id});
+        if let Some(v) = b.get("slot").and_then(Value::as_u64) {
+            n["pos"] = json!(v);
+        }
+        if let Some(p) = s(b, "parent") {
+            n["parent"] = json!(p);
+        }
+        if let Some(pp) = s(b, "parent_payload") {
+            n["parent_part"] = json!(part(pp));
+        }
+        n["parts"] = match s(b, "payload") {
+            Some("both") => json!(["FULL", "EMPTY"]),
+            Some(x) => json!([part(x)]),
+            None => json!([]),
         };
-        match s(b, "payload") {
-            Some("full") => text += " · FULL",
-            Some("empty") => text += " · EMPTY",
-            _ => {}
-        }
-        // The status shows as the colour of the box only: red is enough.
-        let mut lines = vec![text];
-        if let Some(l) = s(b, "label").filter(|l| !l.trim().is_empty()) {
-            lines.push(esc(l.trim()));
-        }
-        let mut extra = vec![];
-        if let Some(w) = s(b, "weight").filter(|w| !w.trim().is_empty()) {
-            extra.push(esc(w.trim()));
+        let st = s(b, "status").unwrap_or("normal");
+        n["status"] = json!(if st == "normal" && canon.contains(id.as_str()) { "canon" } else { st });
+        let mut tags = vec![];
+        if let Some(w) = s(b, "weight").map(str::trim).filter(|w| !w.is_empty()) {
+            tags.push(json!(w));
         }
         if b.get("boost").and_then(Value::as_bool) == Some(true) {
-            extra.push("+boost".into());
+            tags.push(json!("+boost"));
         }
-        if !extra.is_empty() {
-            lines.push(extra.join(" · "));
+        n["tags"] = json!(tags);
+        if let Some(l) = s(b, "label").map(str::trim).filter(|l| !l.is_empty()) {
+            n["label"] = json!(l);
         }
-        o += &format!("  {}[\"{}\"]\n", node(id), lines.join("\n"));
-    }
-    for id in list.iter().filter(|id| split.contains(id.as_str())) {
-        for (k, name) in [("full", "FULL"), ("empty", "EMPTY")] {
-            o += &format!("  {}([\"{name}\"])\n", node(&format!("{id}.{k}")));
-            o += &format!("  {} --> {}\n", node(&format!("{id}.{k}")), node(id));
+        n
+    }).collect();
+    let end = |t: &str| match t.split_once('.') {
+        Some((b, p)) => (b.to_owned(), Some(part(p))),
+        None => (t.to_owned(), None),
+    };
+    let links: Vec<Value> = links.iter().map(|l| {
+        let (from, from_part) = end(s(l, "from").unwrap_or(""));
+        let (to, to_part) = end(s(l, "to").unwrap_or(""));
+        let mut o = json!({"from": from, "to": to, "wrong": s(l, "style") == Some("wrong")});
+        if let Some(p) = from_part {
+            o["from_part"] = json!(p);
         }
-    }
-    for (id, b) in list.iter().zip(blocks) {
-        let Some(p) = s(b, "parent") else { continue };
-        let to = match s(b, "parent_payload") {
-            Some(pp) => format!("{p}.{pp}"),
-            None => p.to_owned(),
-        };
-        o += &format!("  {} --> {}\n", node(id), node(&to));
-    }
-    let mut wrong = vec![];
-    // `linkStyle` counts edges in the order they are written: the payload edges, the
-    // parent edges, then these links.
-    let first = 2 * split.len() + blocks.iter().filter(|b| s(b, "parent").is_some()).count();
-    for (nth, l) in (first..).zip(links) {
-        let text = s(l, "label").map(str::trim).filter(|t| !t.is_empty()).map(esc);
-        let arrow = match text {
-            Some(t) => format!("-. \"{t}\" .->"),
-            None => "-.->".into(),
-        };
-        o += &format!("  {} {arrow} {}\n", node(s(l, "from").unwrap_or("")), node(s(l, "to").unwrap_or("")));
-        if s(l, "style") == Some("wrong") {
-            wrong.push(nth);
+        if let Some(p) = to_part {
+            o["to_part"] = json!(p);
         }
-    }
-    o += &format!("  classDef head stroke:{GOLD},stroke-width:3px\n");
-    o += &format!("  classDef canon stroke:{GOLD},stroke-width:1.5px\n");
-    o += &format!("  classDef orphaned stroke:{GREY},stroke-dasharray:2 3,color:{GREY}\n");
-    o += &format!("  classDef missing stroke:{GREY},stroke-dasharray:6 4,color:{GREY}\n");
-    o += &format!("  classDef invalid stroke:{RED},stroke-width:2px,stroke-dasharray:6 4,color:{RED}\n");
-    o += &format!("  classDef attacker stroke:{RED},stroke-width:2px\n");
-    o += &format!("  classDef full stroke:{GREEN},stroke-width:1.5px\n");
-    o += &format!("  classDef empty stroke:{GREY},stroke-dasharray:4 3\n");
-    for (id, b) in list.iter().zip(blocks) {
-        let st = s(b, "status").unwrap_or("normal");
-        let class = match st {
-            "normal" if canon.contains(id.as_str()) => "canon",
-            "normal" => continue,
-            x => x,
-        };
-        o += &format!("  class {} {class}\n", node(id));
-    }
-    for id in list.iter().filter(|id| split.contains(id.as_str())) {
-        o += &format!("  class {} full\n", node(&format!("{id}.full")));
-        o += &format!("  class {} empty\n", node(&format!("{id}.empty")));
-    }
-    for n in wrong {
-        o += &format!("  linkStyle {n} stroke:{RED},stroke-width:2px,color:{RED}\n");
-    }
-    o
+        if let Some(t) = s(l, "label").map(str::trim).filter(|t| !t.is_empty()) {
+            o["label"] = json!(t);
+        }
+        o
+    }).collect();
+    format!("%%sb-tree\n{}", json!({"pos_name": "slot", "nodes": nodes, "links": links}))
 }
 
 // ---- message_flow ----
@@ -766,36 +730,37 @@ mod tests {
         }
     }
 
-    #[test]
-    fn block_tree_points_to_parents_and_marks_the_chain() {
-        let m = render(&examples()[0]).unwrap();
-        assert!(m.starts_with("flowchart RL\n"));
-        // A block with one payload says it in its box, and a child points at the box.
-        assert!(m.contains("  b_A[\"A · slot 10 · FULL\nsends payload H\"]\n"), "{m}");
-        assert!(m.contains("  b_A --> b_P\n") && !m.contains("b_A_full"));
-        // The head is gold; its ancestors are the canonical chain without the agent saying so.
-        assert!(m.contains("class b_D head") && m.contains("class b_A canon") && m.contains("class b_P canon"));
-        assert!(m.contains("class b_C attacker") && !m.contains("class b_C canon"));
-        // The wrong link is dotted and red. Edges count from 0: the 3 parent edges come
-        // first, so it is edge 3.
-        assert!(m.contains("  b_C -. \"bid points at H\" .-> b_A\n"));
-        assert_eq!(m.lines().filter(|l| l.contains("-->") || l.contains(".->")).position(|l| l.contains("bid points at H")), Some(3));
-        assert!(m.contains("linkStyle 3 stroke:#e5928a"), "{m}");
+    fn tree(d: &Value) -> Value {
+        let m = render(d).unwrap();
+        serde_json::from_str(m.strip_prefix("%%sb-tree\n").unwrap_or_else(|| panic!("{m}"))).unwrap()
     }
 
     #[test]
-    fn a_block_with_both_payloads_gets_two_payload_nodes() {
+    fn block_tree_is_a_general_tree_for_the_window() {
+        let t = tree(&examples()[0]);
+        assert_eq!(t["pos_name"], "slot");
+        assert_eq!(t["nodes"], json!([
+            {"id": "P", "pos": 9, "parts": ["FULL"], "status": "canon", "tags": []},
+            {"id": "A", "pos": 10, "parent": "P", "parent_part": "FULL", "parts": ["FULL"], "status": "canon", "tags": [], "label": "sends payload H"},
+            {"id": "C", "pos": 11, "parent": "P", "parent_part": "FULL", "parts": [], "status": "attacker", "tags": [], "label": "bid block_hash = H, no payload"},
+            {"id": "D", "pos": 12, "parent": "A", "parent_part": "FULL", "parts": [], "status": "head", "tags": []},
+        ]));
+        assert_eq!(t["links"], json!([{"from": "C", "to": "A", "to_part": "FULL", "wrong": true, "label": "bid points at H"}]));
+        assert_eq!(render(&examples()[0]).unwrap(), render(&examples()[0]).unwrap());
+    }
+
+    #[test]
+    fn a_block_with_both_payloads_has_two_parts() {
         let d = json!({"kind": "block_tree", "blocks": [
             {"id": "A", "slot": 1, "parent": null, "payload": "both"},
-            {"id": "B", "slot": 2, "parent": "A", "parent_payload": "empty"},
+            {"id": "B", "slot": 2, "parent": "A", "parent_payload": "empty", "weight": "40%", "boost": true},
             {"id": "C", "slot": 3, "parent": "A", "parent_payload": "full", "status": "head"}
         ], "links": [{"from": "B", "to": "C", "style": "wrong"}]});
-        let m = render(&d).unwrap();
-        assert!(m.contains("  b_A_full([\"FULL\"])\n  b_A_full --> b_A\n  b_A_empty([\"EMPTY\"])\n  b_A_empty --> b_A\n"), "{m}");
-        assert!(m.contains("  b_B --> b_A_empty\n  b_C --> b_A_full\n"));
-        assert!(m.contains("class b_A_full full") && m.contains("class b_A_empty empty"));
-        // 2 payload edges and 2 parent edges come first.
-        assert!(m.contains("linkStyle 4 stroke"), "{m}");
+        let t = tree(&d);
+        assert_eq!(t["nodes"][0]["parts"], json!(["FULL", "EMPTY"]));
+        assert_eq!((&t["nodes"][1]["parent_part"], &t["nodes"][1]["tags"]), (&json!("EMPTY"), &json!(["40%", "+boost"])));
+        assert_eq!(t["nodes"][1]["status"], "normal");
+        assert_eq!(t["links"], json!([{"from": "B", "to": "C", "wrong": true}]));
     }
 
     #[test]
@@ -813,8 +778,8 @@ mod tests {
         let at = p.find("For example, block B").and_then(|n| p[n..].find('`').map(|k| n + k + 1)).expect("the prompt has a block_tree example");
         let ex = &p[at..p[at..].find('`').map(|n| at + n).unwrap()];
         let d: Value = serde_json::from_str(ex).expect("the example is JSON");
-        let m = render(&d).unwrap();
-        assert!(m.contains("class b_B orphaned") && m.contains("class b_C head") && m.contains("40% · +boost"), "{m}");
+        let t = tree(&d);
+        assert_eq!((&t["nodes"][1]["status"], &t["nodes"][2]["status"], &t["nodes"][2]["tags"]), (&json!("orphaned"), &json!("head"), &json!(["40%", "+boost"])), "{t}");
     }
 
     #[test]
@@ -858,10 +823,13 @@ mod tests {
 
     #[test]
     fn labels_cannot_break_out_of_mermaid() {
-        let d = json!({"kind": "block_tree", "blocks": [{"id": "A", "parent": null, "label": "a\"] --> x; click A call(1) %%"}]});
+        let d = json!({"kind": "states", "initial": "A", "states": [{"id": "A", "label": "a\"] --> x; click A call(1) %%"}]});
         let m = render(&d).unwrap();
-        assert!(m.contains("  b_A[\"A\na#quot;] --#gt; x#59; click A call(1) %%\"]\n"), "{m}");
+        assert!(m.contains("  state \"a#quot;] --#gt; x#59; click A call(1) %%\" as s_A\n"), "{m}");
         assert!(render(&json!({"kind": "block_tree", "blocks": [{"id": "A", "parent": null, "label": "two\nlines"}]})).is_err());
+        // A tree is JSON: a label is a string in it, which the window escapes.
+        let t = tree(&json!({"kind": "block_tree", "blocks": [{"id": "A", "parent": null, "label": "a\"<b>"}]}));
+        assert_eq!(t["nodes"][0]["label"], "a\"<b>");
     }
 
     #[test]
@@ -947,7 +915,7 @@ mod tests {
             {"id": "s3", "title": "t", "mermaid": "graph TD; evil"}
         ]});
         let errs = apply(&mut g);
-        assert!(g["steps"][0]["mermaid"].as_str().unwrap().starts_with("flowchart RL"));
+        assert!(g["steps"][0]["mermaid"].as_str().unwrap().starts_with("%%sb-tree\n"));
         assert!(g["steps"][1].get("diagram").is_none() && g["steps"][1].get("mermaid").is_none());
         assert!(g["steps"][2].get("mermaid").is_none(), "only the hub sets mermaid");
         assert_eq!(errs.len(), 1);
@@ -984,8 +952,8 @@ mod tests {
             let d = json!({"kind": kind, "blocks": items, "actors": items, "steps": items, "states": items, "transitions": items,
                 "initial": pick(next(8)), "checkpoints": items, "votes": items, "links": items, "marks": items, "events": items});
             if let Ok(m) = render(&d) {
-                // A timeline is JSON on one line, which the window escapes when it draws.
-                if let Some(j) = m.strip_prefix("%%sb-timeline\n") {
+                // A timeline or a tree is JSON on one line, which the window escapes.
+                if let Some(j) = m.strip_prefix("%%sb-timeline\n").or_else(|| m.strip_prefix("%%sb-tree\n")) {
                     assert!(!j.contains('\n') && serde_json::from_str::<Value>(j).is_ok(), "{m}");
                     continue;
                 }

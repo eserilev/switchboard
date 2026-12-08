@@ -115,6 +115,7 @@
   function html(src, play, title) {
     const full = String(src ?? "").trim();
     if (full.startsWith(TL)) return tlHtml(full, title);
+    if (full.startsWith(TREE)) return treeHtml(full, title);
     let p = play?.steps ? play : byFull.get(full);
     if (!(p?.steps > 1)) p = null;
     const key = hash(full);
@@ -154,7 +155,7 @@
     rows.sort((a, b) => a.n - b.n);
     const list = rows.map((e) => `<li data-n="${e.n}"${e.late ? ' class="late"' : ""}><span class="tlnum">${e.n}</span><span class="tltime">${esc(when(e))}</span><span class="tlwho">${esc(e.actor)}</span><span class="tltext">${esc(e.label)}</span></li>`).join("");
     const exp = `<button type="button" class="dexp" data-dexp aria-label="Show the diagram full screen">Expand</button>`;
-    return `<figure class="diagram tl" data-dkey="${key}">${exp}<div class="dstage tlstage"></div><ol class="tllegend">${list}</ol></figure>`;
+    return `<figure class="diagram tl" data-dkey="${key}">${exp}<div class="dstage laystage"></div><ol class="tllegend">${list}</ol></figure>`;
   }
 
   // Lays out one timeline at width W. The same data and width give the same SVG.
@@ -219,22 +220,216 @@
     return `<svg class="tlsvg" xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Slot timeline">${body.filter((x) => x.startsWith("<rect")).join("")}${lines.join("")}${o.join("")}${body.filter((x) => !x.startsWith("<rect")).join("")}</svg>`;
   }
 
+  // A diagram the app lays out itself (a timeline, a tree) is drawn at the width of
+  // its box, and again when the box changes size.
   const tlWidth = new WeakMap();
   const tlResize = typeof ResizeObserver === "function" ? new ResizeObserver((list) => { for (const x of list) tlLay(x.target); }) : null;
   function tlLay(stage) {
     const fig = stage.closest("figure.diagram");
     const a = figs.get(fig?.dataset.dkey);
-    const d = a && tlData(a.src);
     const W = Math.floor(stage.clientWidth);
-    if (!d || W < 120 || tlWidth.get(stage) === W) return;
+    if (!a || W < 120 || tlWidth.get(stage) === W) return;
+    const tree = a.src.startsWith(TREE);
+    const d = tree ? treeData(a.src) : tlData(a.src);
+    if (!d) return;
     tlWidth.set(stage, W);
-    stage.innerHTML = tlSvg(d, W);
+    stage.innerHTML = tree ? treeSvg(d, W) : tlSvg(d, W);
   }
   function tlFind(n) {
-    for (const st of n.matches?.(".tlstage") ? [n] : n.querySelectorAll?.(".tlstage") || []) {
+    for (const st of n.matches?.(".laystage") ? [n] : n.querySelectorAll?.(".laystage") || []) {
       tlLay(st);
       tlResize?.observe(st);
     }
+  }
+
+  // A tree by position (SPEC 11.18), such as blocks by slot. The hub sends checked data
+  // after the line `%%sb-tree`. Fixed rules: one column per position, left to right,
+  // with a ruler on top (an empty position keeps its column); the head's chain is the
+  // top row, and each fork gets the next free row, from the column where it starts;
+  // every arrow points from a node to its parent. A node with more than one part
+  // (Gloas: FULL and EMPTY) shows each as a port on its right side; a child or a link
+  // that names a part points at that port. Colour shows the status, with a key under it.
+  const TREE = "%%sb-tree";
+  const treeData = (full) => { try { return JSON.parse(full.slice(TREE.length)); } catch (_) { return null; } };
+  const STATUS = { head: "head", canon: "the head's chain", orphaned: "orphaned", missing: "missing (withheld)", invalid: "invalid", attacker: "attacker" };
+  function treeHtml(full, title) {
+    const d = treeData(full);
+    if (!d) return `<figure class="diagram bad"><pre><code>${esc(full)}</code></pre><figcaption>The tree has an error.</figcaption></figure>`;
+    const key = hash(full);
+    figs.set(key, { src: full, play: null, title: title || figs.get(key)?.title || "" });
+    const seen = new Set((d.nodes || []).map((n) => n.status));
+    const keyList = Object.keys(STATUS).filter((k) => seen.has(k)).map((k) => `<span class="trkey st-${k}"><span class="trsw"></span>${STATUS[k]}</span>`).join("");
+    const exp = `<button type="button" class="dexp" data-dexp aria-label="Show the diagram full screen">Expand</button>`;
+    return `<figure class="diagram tree" data-dkey="${key}">${exp}<div class="dstage laystage"></div>${keyList ? `<div class="trkeys">${keyList}</div>` : ""}</figure>`;
+  }
+
+  // Words of a label in lines no wider than w, at most `max`; the last ends in "…".
+  function wrap(t, w, px = 12, max = 3) {
+    const out = [];
+    let line = "";
+    // A word wider than a line breaks after a "." or "_" (a field path), else anywhere.
+    const words = [];
+    for (const word of String(t).split(/\s+/)) {
+      if (textW(word, px) <= w) { words.push(word); continue; }
+      let part = "";
+      for (const piece of word.split(/(?<=[._])/)) {
+        if (part && textW(part + piece, px) > w) { words.push(part); part = ""; }
+        let rest = piece;
+        while (textW(part + rest, px) > w && rest.length > 1) {
+          let k = rest.length;
+          while (k > 1 && textW(part + rest.slice(0, k), px) > w) k--;
+          words.push(part + rest.slice(0, k));
+          part = "";
+          rest = rest.slice(k);
+        }
+        part += rest;
+      }
+      if (part) words.push(part);
+    }
+    for (const word of words) {
+      const next = line ? `${line} ${word}` : word;
+      if (textW(next, px) <= w || !line) line = next;
+      else { out.push(line); line = word; }
+    }
+    if (line) out.push(line);
+    if (out.length > max) { out.length = max; out[max - 1] += " …"; }
+    return out;
+  }
+
+  // Lays out one tree. The same data and width give the same SVG.
+  function treeSvg(d, W) {
+    const nodes = d.nodes || [];
+    const by = new Map(nodes.map((n, i) => [n.id, { ...n, i }]));
+    const kids = new Map(nodes.map((n) => [n.id, []]));
+    for (const n of by.values()) if (n.parent && kids.has(n.parent)) kids.get(n.parent).push(n);
+    // The position: `pos` when every node has one, else the depth.
+    const allPos = nodes.length > 0 && nodes.every((n) => Number.isInteger(n.pos));
+    const depth = (n, k = 0) => (n.parent && by.has(n.parent) && k < nodes.length ? depth(by.get(n.parent), k + 1) + 1 : 0);
+    const P = (n) => (allPos ? n.pos : depth(n));
+    for (const list of kids.values()) list.sort((a, b) => P(a) - P(b) || a.i - b.i);
+    const ps = [...by.values()].map(P);
+    const lo = Math.min(...ps), hi = Math.max(...ps);
+    const cols = hi - lo <= 24 ? Array.from({ length: hi - lo + 1 }, (_, k) => lo + k) : [...new Set(ps)].sort((a, b) => a - b);
+    const colOf = new Map(cols.map((p, k) => [p, k]));
+    // Rows: a node's chain goes on in its row through its canonical child, else its
+    // first child; every other child starts the next free row.
+    const row = new Map();
+    let next = 0;
+    const onChain = (n) => n.status === "head" || n.status === "canon";
+    const place = (n, r) => {
+      if (row.has(n.id)) return;
+      row.set(n.id, r);
+      const list = kids.get(n.id) || [];
+      const cont = list.find(onChain) || list[0];
+      if (cont) place(cont, r);
+      for (const k of list) if (k !== cont) place(k, ++next);
+    };
+    const roots = [...by.values()].filter((n) => !n.parent || !by.has(n.parent)).sort((a, b) => (onChain(b) ? 1 : 0) - (onChain(a) ? 1 : 0) || P(a) - P(b) || a.i - b.i);
+    roots.forEach((n, k) => place(n, k === 0 ? 0 : ++next));
+    // Sizes. A narrow box gets narrower nodes and gaps; past that the SVG scales down.
+    const tight = W < 640;
+    const maxW = tight ? 150 : 200;
+    const titleOf = (n) => n.id;
+    const inner = Math.min(maxW, Math.max(72, ...nodes.map((n) => Math.max(textW(titleOf(n), 13, 700) + (n.parts?.length === 1 ? textW(n.parts[0], 10, 700) + 18 : 0), n.label ? Math.min(maxW, textW(n.label, 12)) : 0)))) ;
+    const portW = nodes.some((n) => (n.parts || []).length > 1) ? Math.max(...nodes.flatMap((n) => (n.parts || []).length > 1 ? n.parts.map((p) => textW(p, 10, 700) + 12) : [0])) : 0;
+    // The boxes get narrower to fit the width, and labels wrap, down to 80 px; past
+    // that the SVG scales down (and Expand shows it bigger).
+    const gap = tight ? 28 : 56;
+    const fitW = Math.floor((W - 24 + gap) / cols.length - gap - portW);
+    const nodeW = Math.max(80, Math.min(inner + 20, fitW));
+    const colW = nodeW + portW + gap;
+    const box = new Map();
+    for (const n of by.values()) {
+      const lines = n.label ? wrap(n.label, nodeW - 22, 12, tight ? 4 : 3) : [];
+      const tags = (n.tags || []).length ? 20 : 0;
+      const ports = (n.parts || []).length > 1 ? n.parts.length * 22 + 6 : 0;
+      box.set(n.id, { lines, h: Math.max(ports, 28 + lines.length * 16 + tags + 6) });
+    }
+    const rowH = Math.max(...[...box.values()].map((b) => b.h)) + 30;
+    const L = 12, top = 30;
+    const width = L + cols.length * colW - gap + 12;
+    const height = top + (next + 1) * rowH;
+    const at = new Map();
+    for (const n of by.values()) {
+      const b = box.get(n.id);
+      const x = L + colOf.get(P(n)) * colW;
+      const y = top + row.get(n.id) * rowH + (rowH - 30 - b.h) / 2 + 6;
+      at.set(n.id, { x, y, w: nodeW, h: b.h, cy: y + b.h / 2 });
+    }
+    // Where an arrow ends: the right side of a node, or of its port.
+    const anchor = (id, part) => {
+      const n = by.get(id), a = at.get(id);
+      const ps = n?.parts || [];
+      const k = ps.length > 1 && part ? ps.indexOf(part) : -1;
+      if (k < 0) return { x: a.x + a.w, y: a.cy };
+      return { x: a.x + a.w + portW, y: a.y + 6 + k * 22 + 9 };
+    };
+    const o = [];
+    // The ruler: the name of each column.
+    const name = d.pos_name && allPos ? `${d.pos_name} ` : allPos ? "" : "depth ";
+    for (const p of cols) {
+      const cx = L + colOf.get(p) * colW + nodeW / 2;
+      o.push(`<text class="trruler" x="${cx}" y="16" text-anchor="middle">${esc(name + p)}</text><line class="trtick" x1="${cx}" x2="${cx}" y1="21" y2="26"/>`);
+    }
+    // Parent arrows, then the other links, under the nodes.
+    const curve = (s, e, lift = 0) => {
+      const dx = Math.max(24, (s.x - e.x) / 2);
+      return `M${s.x},${s.y} C${s.x - dx},${s.y - lift} ${e.x + dx},${e.y - lift} ${e.x + 3},${e.y}`;
+    };
+    for (const n of by.values()) {
+      if (!n.parent || !at.has(n.parent)) continue;
+      const a = at.get(n.id);
+      o.push(`<path class="tredge${onChain(n) ? " chain" : ""}" d="${curve({ x: a.x, y: a.cy }, anchor(n.parent, n.parent_part))}" marker-end="url(#trarrow)"/>`);
+    }
+    const labels = [];
+    for (const l of d.links || []) {
+      if (!at.has(l.from) || !at.has(l.to)) continue;
+      const f = at.get(l.from), t = at.get(l.to);
+      // A link to a later column leaves from the right and enters from the left,
+      // unless it names a port; a link back leaves from the left, as a parent arrow.
+      const fwd = t.x > f.x && (by.get(l.to).parts || []).length < 2;
+      const s0 = l.from_part ? anchor(l.from, l.from_part) : fwd ? { x: f.x + f.w, y: f.cy + 6 } : { x: f.x, y: f.cy + 6 };
+      // Low on the left side: the middle is where the node's own parent arrow leaves.
+      const e = fwd ? { x: t.x - 3, y: t.y + t.h - 9 } : anchor(l.to, l.to_part);
+      const lift = Math.abs(s0.y - e.y) < 8 ? 34 : 0;
+      const path = fwd ? `M${s0.x},${s0.y} C${s0.x + 30},${s0.y - lift} ${e.x - 30},${e.y - lift} ${e.x},${e.y}` : curve(s0, e, lift);
+      o.push(`<path class="trlink${l.wrong ? " wrong" : ""}" d="${path}" marker-end="url(#${l.wrong ? "trarrowr" : "trarrowl"})"/>`);
+      if (l.label) {
+        const mx = (s0.x + e.x) / 2, my = (s0.y + e.y) / 2 - lift * 0.75;
+        const w = textW(l.label, 11) + 10;
+        labels.push(`<g class="trlabel${l.wrong ? " wrong" : ""}"><rect x="${mx - w / 2}" y="${my - 9}" width="${w}" height="16" rx="4"/><text x="${mx}" y="${my + 3}" text-anchor="middle">${esc(l.label)}</text></g>`);
+      }
+    }
+    // The nodes.
+    for (const n of by.values()) {
+      const a = at.get(n.id), b = box.get(n.id);
+      const ps = n.parts || [];
+      const tip = [n.id, allPos ? `${d.pos_name || "position"} ${n.pos}` : "", ps.join(" and "), STATUS[n.status] || "", n.label || "", ...(n.tags || [])].filter(Boolean).join(" · ");
+      let g = `<g class="trnode st-${esc(n.status || "normal")}"><title>${esc(tip)}</title><rect class="trbox" x="${a.x}" y="${a.y}" width="${a.w}" height="${a.h}" rx="7"/>`;
+      g += `<text class="trid" x="${a.x + 10}" y="${a.y + 19}">${esc(titleOf(n))}</text>`;
+      if (ps.length === 1) {
+        const pw = textW(ps[0], 10, 700) + 10;
+        g += `<rect class="trpart ${esc(ps[0].toLowerCase())}" x="${a.x + a.w - pw - 8}" y="${a.y + 7}" width="${pw}" height="16" rx="8"/><text class="trparttext" x="${a.x + a.w - pw / 2 - 8}" y="${a.y + 18.5}" text-anchor="middle">${esc(ps[0])}</text>`;
+      }
+      b.lines.forEach((t, k) => { g += `<text class="trtext" x="${a.x + 10}" y="${a.y + 38 + k * 16}">${esc(t)}</text>`; });
+      let tx = a.x + 10;
+      for (const t of n.tags || []) {
+        const tw = textW(t, 10, 700) + 10;
+        g += `<rect class="trtag" x="${tx}" y="${a.y + a.h - 22}" width="${tw}" height="16" rx="8"/><text class="trtagtext" x="${tx + tw / 2}" y="${a.y + a.h - 10.5}" text-anchor="middle">${esc(t)}</text>`;
+        tx += tw + 4;
+      }
+      if (ps.length > 1) {
+        ps.forEach((p, k) => {
+          const py = a.y + 6 + k * 22;
+          g += `<line class="trportline" x1="${a.x + a.w}" x2="${a.x + a.w + 6}" y1="${py + 9}" y2="${py + 9}"/><rect class="trport ${esc(p.toLowerCase())}" x="${a.x + a.w + 6}" y="${py}" width="${portW - 6}" height="18" rx="9"/><text class="trparttext" x="${a.x + a.w + 6 + (portW - 6) / 2}" y="${py + 12.5}" text-anchor="middle">${esc(p)}</text>`;
+        });
+      }
+      o.push(`${g}</g>`);
+    }
+    const defs = `<defs>${[["trarrow", "#8b95a6"], ["trarrowr", "#e5928a"], ["trarrowl", "#8b95a6"]].map(([id, c]) => `<marker id="${id}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 z" fill="${c}"/></marker>`).join("")}</defs>`;
+    const edges = o.filter((x) => x.startsWith("<path"));
+    const rest = o.filter((x) => !x.startsWith("<path"));
+    return `<svg class="trsvg" xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Tree">${defs}${edges.join("")}${rest.join("")}${labels.join("")}</svg>`;
   }
   window.addEventListener("resize", () => draw());
   // Hover or tap a point or a row of the list: both light up.
@@ -381,7 +576,7 @@
     setTimeout(async () => {
       queued = false;
       // A timeline follows its box (ResizeObserver); each draw checks again, too.
-      for (const st of document.querySelectorAll(".tlstage")) tlLay(st);
+      for (const st of document.querySelectorAll(".laystage")) tlLay(st);
       for (const f of document.querySelectorAll(FITTING)) { f.removeAttribute("data-fit"); fit(f); const a = f.closest("figure.diagram.anim"); if (a) show(a); }
       const list = [...document.querySelectorAll(".dstage.wait:not([data-busy])")];
       if (!list.length) return;
@@ -444,5 +639,5 @@
     return mine.map((d) => `<section class="drawn"><div class="dlabel">Claude drew${d.title ? ` · ${esc(d.title)}` : ""}</div>${html(d.mermaid, d.play, d.title)}</section>`).join("");
   }
 
-  window.sbDiagram = { html, draw, place, drawn, expand, close, tlSvg };
+  window.sbDiagram = { html, draw, place, drawn, expand, close, tlSvg, treeSvg };
 })();

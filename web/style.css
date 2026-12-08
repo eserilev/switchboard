@@ -685,7 +685,7 @@ figure.diagram svg text.vertText { display: none; }
 figure.diagram svg text:is(.activeText0, .activeText1, #sb-none) { fill: var(--accent) !important; font-style: normal; }
 /* A slot timeline (diagram.js tlSvg): numbered points on lanes, their text in a list. */
 figure.diagram.tl { text-align: left; }
-figure.diagram .tlstage { overflow: hidden; min-height: 40px; }
+figure.diagram .laystage { overflow: hidden; min-height: 40px; }
 .tlsvg { display: block; font: 12px var(--body); }
 .tlsvg .tllane { fill: rgba(255, 255, 255, .025); }
 .tlsvg .tllane.alt { fill: transparent; }
@@ -715,6 +715,44 @@ figure.diagram .tlstage { overflow: hidden; min-height: 40px; }
   .tllegend li { grid-template-columns: 22px auto 1fr; }
   .tllegend .tltext { grid-column: 2 / -1; }
 }
+/* A tree by position (diagram.js treeSvg): blocks in slot columns, arrows to the parent. */
+figure.diagram.tree { text-align: left; }
+.trsvg { display: block; font: 12px var(--body); }
+.trsvg .trruler { fill: var(--muted); font-size: 11px; font-weight: 600; }
+.trsvg .trtick { stroke: var(--line); }
+.trsvg .tredge { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.trsvg .tredge.chain { stroke: var(--accent); }
+.trsvg .trlink { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.trsvg .trlink.wrong { stroke: #e5928a; }
+.trsvg .trlabel rect { fill: var(--panel); stroke: var(--line); }
+.trsvg .trlabel text { fill: var(--muted); font-size: 11px; }
+.trsvg .trlabel.wrong text { fill: #e5928a; }
+.trsvg .trbox { fill: var(--panel-2); stroke: var(--muted); stroke-width: 1.2; }
+.trsvg .trid { fill: var(--fg); font-weight: 700; font-size: 13px; }
+.trsvg .trtext { fill: var(--fg); }
+.trsvg .trpart, .trsvg .trport { fill: #24402f; stroke: #6cbb92; }
+.trsvg .trpart.empty, .trsvg .trport.empty { fill: #2a3240; stroke: var(--muted); stroke-dasharray: 3 2; }
+.trsvg .trparttext { fill: var(--fg); font-size: 10px; font-weight: 700; }
+.trsvg .trportline { stroke: var(--muted); }
+.trsvg .trtag { fill: #2a3240; }
+.trsvg .trtagtext { fill: var(--fg); font-size: 10px; font-weight: 700; }
+.trsvg .st-head .trbox { stroke: var(--accent); stroke-width: 3; }
+.trsvg .st-canon .trbox { stroke: var(--accent); stroke-width: 1.5; }
+.trsvg .st-orphaned .trbox { stroke-dasharray: 2 3; }
+.trsvg .st-orphaned text, .trsvg .st-missing text { fill: var(--muted); }
+.trsvg .st-missing .trbox { stroke-dasharray: 6 4; fill: transparent; }
+.trsvg .st-invalid .trbox { stroke: #e5928a; stroke-width: 2; stroke-dasharray: 6 4; }
+.trsvg .st-invalid .trid, .trsvg .st-invalid .trtext { fill: #e5928a; }
+.trsvg .st-attacker .trbox { stroke: #e5928a; stroke-width: 2; }
+.trkeys { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font: 12px/1.4 var(--body); color: var(--muted); }
+.trkey { display: inline-flex; align-items: center; gap: 6px; }
+.trkey .trsw { flex: none; width: 18px; height: 11px; border-radius: 3px; border: 1.5px solid var(--muted); background: var(--panel-2); }
+.trkey.st-head .trsw { border: 2.5px solid var(--accent); }
+.trkey.st-canon .trsw { border-color: var(--accent); }
+.trkey.st-orphaned .trsw { border-style: dotted; }
+.trkey.st-missing .trsw { border-style: dashed; background: transparent; }
+.trkey.st-invalid .trsw { border: 1.5px dashed #e5928a; }
+.trkey.st-attacker .trsw { border: 2px solid #e5928a; }
 section.drawn { margin: 12px 0; }
 section.drawn .dlabel { font: 600 12px/1.4 var(--body); color: var(--claude-fg); margin-bottom: 2px; }
 /* The phone: its own Claude colour, and buttons big enough for a thumb. */

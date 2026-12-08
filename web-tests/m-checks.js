@@ -368,6 +368,22 @@
     check("a slot timeline on the phone is laid out at the phone's width, with the lane names above their lanes", !!svg && +svg.getAttribute("width") <= innerWidth && [...tl.querySelectorAll(".tlactor")].every((t) => t.getAttribute("text-anchor") !== "end"), svg?.getAttribute("width"));
     box.remove();
   }
+  {
+    const box = document.createElement("div");
+    box.className = "m-what";
+    $(".m-what")?.after(box);
+    box.innerHTML = window.sbDiagram.html("%%sb-tree\n" + JSON.stringify({ pos_name: "slot", nodes: [
+        { id: "G", pos: 0, parts: ["EMPTY"], status: "canon", tags: [] },
+        { id: "P", pos: 1, parent: "G", parts: ["FULL"], status: "normal", tags: [], label: "payload <b>invalidated</b>" },
+        { id: "B", pos: 2, parent: "P", parent_part: "FULL", parts: [], status: "missing", tags: [], label: "B's bid.block_hash = A's payload hash" },
+        { id: "A", pos: 3, parent: "G", parts: ["FULL", "EMPTY"], status: "canon", tags: [] },
+        { id: "C", pos: 5, parent: "A", parent_part: "FULL", parts: [], status: "head", tags: ["40%", "+boost"] }],
+      links: [{ from: "B", to: "A", to_part: "FULL", wrong: true, label: "old lookup" }] }));
+    await new Promise((ok) => setTimeout(ok, 50));
+    const svg = box.querySelector(".trsvg");
+    check("a block tree on the phone fits the screen", !!svg && svg.getBoundingClientRect().width <= innerWidth, svg?.getBoundingClientRect().width);
+    box.remove();
+  }
   check("a mermaid block in a step is a diagram between its paragraphs", [...$$(".m-what figure.diagram")].some((f) => f.textContent.includes("flowchart LR")) && [...$$(".m-what > p")].map((p) => p.textContent).join("|") === "Before: it swallowed errors.|Now: it returns them.", $(".m-what")?.innerHTML);
   location.hash = "#review/r1/2/notes";
   await wait(400);
