@@ -680,14 +680,21 @@ fn slot_timeline(d: &Value, errs: &mut Vec<String>) -> String {
             label(s(x, "label"), &format!("{w}: `label`"), MAX_LABEL, errs);
             if !is_mark {
                 label(s(x, "actor"), &format!("{w}: `actor`"), 20, errs);
+                if let Some(e) = x.get("end_ms") {
+                    let at = x.get("at_ms").and_then(Value::as_u64).unwrap_or(0);
+                    if !e.as_u64().is_some_and(|e| e > at && e <= slot_ms) {
+                        errs.push(format!("{w}: `end_ms` must be a whole number after `at_ms`, at most {slot_ms}"));
+                    }
+                }
             }
         }
     }
     if !errs.is_empty() {
         return String::new();
     }
-    // Time order; at the same time a deadline comes first, then the input order.
-    items.sort_by_key(|&(t, is_mark, i)| (t, !is_mark, i));
+    // A slot is drawn the way researchers draw one: a time axis to scale, from 0 to the
+    // slot's end, a lane per actor, each event at its time (a point, or a bar from
+    // `at_ms` to `end_ms`), and each deadline as a vertical line across all lanes.
     let secs = |t: u64| {
         if t.is_multiple_of(1000) {
             format!("{}s", t / 1000)
@@ -695,38 +702,46 @@ fn slot_timeline(d: &Value, errs: &mut Vec<String>) -> String {
             format!("{:.1}s", t as f64 / 1000.0)
         }
     };
-    let mut o = String::from("flowchart LR\n");
-    o += "  t_start([\"slot start · 0s\"])\n";
-    let mut prev = "t_start".to_owned();
-    let mut late = vec![];
-    let mut mark_ids = vec![];
-    for (n, &(t, is_mark, i)) in items.iter().enumerate() {
-        let id = format!("t_{n}");
+    // In a gantt task a ":" ends the name; the ratio sign looks the same.
+    let name = |t: &str| esc(t.trim()).replace(':', "\u{2236}");
+    let mut lanes: Vec<(String, Vec<usize>)> = vec![];
+    let mut order: Vec<usize> = (0..events.len()).collect();
+    order.sort_by_key(|&i| (events[i].get("at_ms").and_then(Value::as_u64).unwrap_or(0), i));
+    for &i in &order {
+        let who = s(&events[i], "actor").map(str::trim).filter(|a| !a.is_empty()).unwrap_or("Events").to_owned();
+        match lanes.iter_mut().find(|(w, _)| *w == who) {
+            Some((_, v)) => v.push(i),
+            None => lanes.push((who, vec![i])),
+        }
+    }
+    let mut o = String::from("gantt\n  dateFormat x\n  axisFormat %-Ss\n  tickInterval 1second\n  todayMarker off\n");
+    o += &format!("  section Slot\n  {} : done, t_slot, 0, {slot_ms}\n", name(&format!("slot · {}", secs(slot_ms))));
+    // A deadline is a gold point with its name in the Slot lane, and a line across all
+    // lanes (`vert`; the window hides the line's own text, which falls below the chart).
+    items.sort_by_key(|&(t, is_mark, i)| (t, !is_mark, i));
+    for &(t, is_mark, i) in &items {
         if is_mark {
-            let x = &marks[i];
-            o += &format!("  {id}([\"{} · {}\"])\n", secs(t), esc(s(x, "label").unwrap_or("").trim()));
-            mark_ids.push(id.clone());
-        } else {
+            let text = name(&format!("{} · {}", s(&marks[i], "label").unwrap_or(""), secs(t)));
+            o += &format!("  {text} : milestone, active, t_d{i}, {t}, {t}\n  {text} : vert, t_m{i}, {t}, {t}\n");
+        }
+    }
+    for (who, list) in &lanes {
+        o += &format!("  section {}\n", name(who));
+        for &i in list {
             let x = &events[i];
-            let who = s(x, "actor").map(str::trim).filter(|a| !a.is_empty()).map(|a| format!("{}: ", esc(a))).unwrap_or_default();
-            o += &format!("  {id}[\"{} · {who}{}\"]\n", secs(t), esc(s(x, "label").unwrap_or("").trim()));
-            if x.get("late").and_then(Value::as_bool) == Some(true) {
-                late.push(id.clone());
+            let at = x.get("at_ms").and_then(Value::as_u64).unwrap_or(0);
+            let end = x.get("end_ms").and_then(Value::as_u64).filter(|&e| e > at);
+            let crit = if x.get("late").and_then(Value::as_bool) == Some(true) { "crit, " } else { "" };
+            let when = match end {
+                Some(e) => format!("{}–{}", secs(at), secs(e)),
+                None => secs(at),
+            };
+            let text = name(&format!("{} · {when}", s(x, "label").unwrap_or("")));
+            match end {
+                Some(e) => o += &format!("  {text} : {crit}t_e{i}, {at}, {e}\n"),
+                None => o += &format!("  {text} : milestone, {crit}t_e{i}, {at}, {at}\n"),
             }
         }
-        o += &format!("  {prev} --> {id}\n");
-        prev = id;
-    }
-    o += &format!("  t_end([\"next slot · {}\"])\n  {prev} --> t_end\n", secs(slot_ms));
-    o += &format!("  classDef mark stroke:{GOLD},stroke-dasharray:4 3,color:{GOLD}\n");
-    o += &format!("  classDef late stroke:{RED},stroke-width:2px,color:{RED}\n");
-    o += &format!("  classDef edge stroke:{GREY},color:{GREY}\n");
-    o += "  class t_start,t_end edge\n";
-    if !mark_ids.is_empty() {
-        o += &format!("  class {} mark\n", mark_ids.join(","));
-    }
-    if !late.is_empty() {
-        o += &format!("  class {} late\n", late.join(","));
     }
     o
 }
@@ -756,8 +771,9 @@ pub fn examples() -> Vec<Value> {
             "checkpoints": [{"id": "A", "epoch": 1, "parent": null, "state": "finalized"}, {"id": "B", "epoch": 2, "parent": "A", "state": "justified"}, {"id": "C", "epoch": 3, "parent": "B", "state": "unrealized"}],
             "votes": [{"source": "B", "target": "C", "label": "70%"}]}),
         json!({"kind": "slot_timeline", "slot_ms": 12000,
-            "marks": [{"at_ms": 4000, "label": "attestation deadline"}, {"at_ms": 8000, "label": "aggregation deadline"}],
-            "events": [{"at_ms": 1200, "actor": "Proposer", "label": "block arrives"}, {"at_ms": 4600, "actor": "Builder", "label": "envelope arrives", "late": true}]}),
+            "marks": [{"at_ms": 3000, "label": "attestation deadline"}, {"at_ms": 9000, "label": "PTC deadline"}],
+            "events": [{"at_ms": 400, "actor": "Proposer", "label": "block B arrives"}, {"at_ms": 1000, "end_ms": 2500, "actor": "Builder", "label": "builds the payload"},
+                {"at_ms": 9400, "actor": "Builder", "label": "envelope arrives", "late": true}]}),
     ]
 }
 
@@ -919,20 +935,28 @@ mod tests {
     }
 
     #[test]
-    fn slot_timeline_sorts_by_time_and_marks_late() {
+    fn slot_timeline_is_a_time_axis_with_a_lane_per_actor() {
         let m = render(&examples()[4]).unwrap();
-        let order: Vec<&str> = m.lines().filter(|l| l.contains("([\"") || l.contains("[\"")).map(|l| l.trim()).collect();
-        assert_eq!(order, [
-            "t_start([\"slot start · 0s\"])",
-            "t_0[\"1.2s · Proposer: block arrives\"]",
-            "t_1([\"4s · attestation deadline\"])",
-            "t_2[\"4.6s · Builder: envelope arrives\"]",
-            "t_3([\"8s · aggregation deadline\"])",
-            "t_end([\"next slot · 12s\"])",
+        let lines: Vec<&str> = m.lines().map(str::trim).collect();
+        assert_eq!(lines, [
+            "gantt", "dateFormat x", "axisFormat %-Ss", "tickInterval 1second", "todayMarker off",
+            "section Slot", "slot · 12s : done, t_slot, 0, 12000",
+            "attestation deadline · 3s : milestone, active, t_d0, 3000, 3000",
+            "attestation deadline · 3s : vert, t_m0, 3000, 3000",
+            "PTC deadline · 9s : milestone, active, t_d1, 9000, 9000",
+            "PTC deadline · 9s : vert, t_m1, 9000, 9000",
+            "section Proposer", "block B arrives · 0.4s : milestone, t_e0, 400, 400",
+            "section Builder", "builds the payload · 1s–2.5s : t_e1, 1000, 2500",
+            "envelope arrives · 9.4s : milestone, crit, t_e2, 9400, 9400",
         ]);
-        assert!(m.contains("class t_2 late"));
+        // A ":" in a label would end the task's name.
+        let d = json!({"kind": "slot_timeline", "events": [{"at_ms": 0, "actor": "PTC: votes", "label": "a: b"}]});
+        let m = render(&d).unwrap();
+        assert!(m.contains("section PTC\u{2236} votes") && m.contains("a\u{2236} b · 0s"), "{m}");
         let d = json!({"kind": "slot_timeline", "events": [{"at_ms": 13000, "label": "x"}]});
         assert!(render(&d).unwrap_err().iter().any(|e| e.contains("from 0 to 12000")));
+        let d = json!({"kind": "slot_timeline", "events": [{"at_ms": 5000, "end_ms": 4000, "label": "x"}]});
+        assert!(render(&d).unwrap_err().iter().any(|e| e.contains("`end_ms` must be")));
     }
 
     #[test]

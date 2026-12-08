@@ -631,7 +631,10 @@ tr.gap .hidden { color: var(--muted); font-size: 11px; }
    so its box keeps them too: the phone's light theme sets other --fg and --line. */
 figure.diagram { --fg: #dfe4ec; --line: #2c3442; --muted: #8b95a6; --panel: #1a1f28; --panel-2: #212835; --accent: #d9b56c; color: var(--fg); color-scheme: dark; }
 figure.diagram { margin: .6em 0 .9em; padding: 14px 12px; max-width: 100%; box-sizing: border-box; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; text-align: center; }
-figure.diagram svg { max-width: none; height: auto; }
+/* A card: natural size, at most the width of its box, also after a resize. The full
+   view scrolls instead (diagram.js fit). */
+figure.diagram svg { max-width: 100%; height: auto; }
+.dfull figure.diagram svg { max-width: none; }
 figure.diagram svg * { filter: none !important; }
 figure.diagram svg .node rect, figure.diagram svg rect.actor { rx: 6px; ry: 6px; }
 /* Labels are HTML inside the SVG, and Mermaid sized each box for its own font. The
@@ -644,7 +647,7 @@ figure.diagram svg .edgeLabel, figure.diagram svg .edgeLabel * { font-size: 12px
 figure.diagram.wait pre, figure.diagram.bad pre, .dstage.wait pre, .dstage.bad pre { margin: 0; text-align: left; opacity: .6; }
 /* The player of a diagram that plays step by step. */
 figure.diagram.anim { text-align: left; }
-figure.diagram .dstage { text-align: center; overflow-x: auto; }
+figure.diagram .dstage { text-align: center; overflow: hidden; }
 .dplay { display: flex; align-items: center; gap: 6px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font: 12px/1.4 var(--body); color: var(--muted); }
 .dplay .dbtn { font: 600 12px/1 var(--body); color: var(--fg); background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; cursor: pointer; min-width: 30px; }
 .dplay .dbtn:hover:not(:disabled) { border-color: var(--accent); }
@@ -675,6 +678,11 @@ html body.sbm-on > div.dfull.dfull { display: flex !important; }
 .dfull figure.diagram .dexp { display: none; }
 .dfull .dstage { overflow: visible; }
 .dfull .dplay { position: sticky; left: 0; bottom: 0; background: #12161d; padding-bottom: 8px; }
+/* A slot timeline: a deadline is a thin gold line; its name is on its point in the Slot lane. */
+figure.diagram svg rect.vert { stroke: none !important; fill: var(--accent) !important; opacity: .55; width: 1.5px; }
+figure.diagram svg text.vertText { display: none; }
+/* Mermaid's own rules start with the SVG's id; ":is(#none)" gives this rule an id's weight too. */
+figure.diagram svg text:is(.activeText0, .activeText1, #sb-none) { fill: var(--accent) !important; font-style: normal; }
 section.drawn { margin: 12px 0; }
 section.drawn .dlabel { font: 600 12px/1.4 var(--body); color: var(--claude-fg); margin-bottom: 2px; }
 /* The phone: its own Claude colour, and buttons big enough for a thumb. */

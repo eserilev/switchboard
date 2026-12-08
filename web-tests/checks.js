@@ -432,6 +432,24 @@
     check("› moves the player one step at a time", $("#rguide section.drawn .dpos")?.textContent === "Step 2 of 3", $("#rguide section.drawn .dpos")?.textContent);
     $("#rguide section.drawn")?.querySelector('[data-dact="prev"]').click();
     check("‹ moves back", $("#rguide section.drawn .dpos")?.textContent === "Step 1 of 3", $("#rguide section.drawn .dpos")?.textContent);
+    {
+      // A card never scrolls sideways: a wide diagram shrinks to its box, also after a resize.
+      const st = document.createElement("div");
+      st.style.width = "300px";
+      st.innerHTML = window.sbDiagram.html("flowchart LR\n  a --> b");
+      document.body.appendChild(st);
+      const g = st.querySelector(".dstage");
+      g.innerHTML = '<svg viewBox="0 0 900 100" width="900" height="100"></svg>';
+      g.classList.remove("wait");
+      g.setAttribute("data-fit", "1");
+      window.sbDiagram.draw();
+      await wait(150);
+      const svg = g.querySelector("svg");
+      check("a wide diagram fits its card, with no sideways scroll", svg.getBoundingClientRect().width <= g.clientWidth + 1 && g.scrollWidth <= g.clientWidth + 1, `${svg.getBoundingClientRect().width} in ${g.clientWidth}`);
+      st.style.width = "200px";
+      check("it fits again when the box gets narrower", svg.getBoundingClientRect().width <= g.clientWidth + 1, `${svg.getBoundingClientRect().width} in ${g.clientWidth}`);
+      st.remove();
+    }
     // Expand shows the diagram alone over the window; its player is the same player.
     $("#rguide section.drawn [data-dexp]")?.click();
     const full = $(".dfull");

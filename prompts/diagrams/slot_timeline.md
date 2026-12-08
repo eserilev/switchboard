@@ -1,1 +1,5 @@
-  - `slot_timeline`, for what happens when inside a slot: `{"kind": "slot_timeline", "slot_ms": 12000, "marks": [{"at_ms", "label"}], "events": [{"at_ms", "actor", "label", "late"}]}`. Marks are deadlines; `late`: true shows an event in red.
+  - `slot_timeline`, for what happens when inside a slot. The app draws a time axis to scale, one lane per actor, each event at its time, and each deadline as a line across all lanes. `{"kind": "slot_timeline", "slot_ms": 12000, "marks": [{"at_ms", "label"}], "events": [{"at_ms", "end_ms", "actor", "label", "late"}]}`.
+    - `marks`: the deadlines of the slot, such as the attestation deadline (3000 in Gloas) and the PTC deadline (9000). Use the real values from the code.
+    - `events`: what each actor does or sees, at its time. `end_ms` makes it a span, such as a prep run from 9100 to 9400. `late`: true shows it in red.
+    - `actor`: who acts, such as Proposer, Builder, PTC, Fork choice. Each actor is one lane, so give the same actor the same name.
+    - The label says what happens, not the time: the app adds the time.

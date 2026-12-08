@@ -50,12 +50,33 @@
             noteBorderColor: accent,
             noteTextColor: fg,
             git0: accent,
+            // The lanes and bars of a slot timeline.
+            sectionBkgColor: "rgba(255,255,255,0.03)",
+            altSectionBkgColor: "transparent",
+            sectionBkgColor2: "rgba(255,255,255,0.03)",
+            taskBkgColor: "#4a5a75",
+            taskBorderColor: muted,
+            taskTextColor: fg,
+            taskTextOutsideColor: fg,
+            taskTextLightColor: fg,
+            taskTextDarkColor: fg,
+            doneTaskBkgColor: "#2a3240",
+            doneTaskBorderColor: line,
+            critBkgColor: "#e5928a",
+            critBorderColor: "#e5928a",
+            gridColor: line,
+            vertLineColor: accent,
+            activeTaskBkgColor: accent,
+            activeTaskBorderColor: accent,
+            todayLineColor: accent,
           },
           // "classic": the newer looks draw a light shadow that glows on a dark page.
           look: "classic",
           // Natural size: a wide tree scrolls sideways in its box, and its text stays readable.
           flowchart: { curve: "basis", padding: 10, nodeSpacing: 24, rankSpacing: 32, htmlLabels: false, wrappingWidth: 260, useMaxWidth: false },
           state: { useMaxWidth: false },
+          // A slot timeline (SPEC 11.18): a time axis, a lane per actor, deadlines as lines.
+          gantt: { useMaxWidth: false, useWidth: 960, barHeight: 20, barGap: 6, topPadding: 36, leftPadding: 110, rightPadding: 20, gridLineStartPadding: 30, fontSize: 12, sectionFontSize: 12, numberSectionStyles: 2, displayMode: "compact" },
           sequence: {
             mirrorActors: false, useMaxWidth: false, showSequenceNumbers: true,
             width: 110, height: 36, actorMargin: 36, boxMargin: 6, messageMargin: 30,
@@ -206,15 +227,18 @@
     if (b.dataset.dact === "prev") go(key, Math.max(0, k - 1));
   }, true);
 
-  // A wide diagram shrinks to fit its box, but never below 80%: smaller text is hard
-  // to read, so past that the box scrolls sideways. A phone has sharp pixels and a
-  // narrow box, so there it goes down to 50%.
+  // A wide diagram shrinks to fit its box, so a card never scrolls sideways; Expand
+  // shows it bigger. The full view shrinks it to at most 80% (50% on a phone, which
+  // has sharp pixels), and past that it scrolls: there the text must stay readable.
   function fit(f) {
     const svg = f.querySelector("svg");
-    const box = f.closest("figure.diagram") || f;
-    const room = box.clientWidth - 24;
     const w = svg?.viewBox?.baseVal?.width || svg?.getBoundingClientRect().width || 0;
-    if (!svg || !w || room <= 0 || w <= room) return;
+    if (!svg || !w) return;
+    // A card: CSS keeps it at most the width of its box (style.css), so it follows
+    // the window and the panes when they change size.
+    if (!f.closest(".dfull")) return;
+    const room = (f.closest("figure.diagram") || f).clientWidth - 24;
+    if (room <= 0 || w <= room) return;
     const least = room < 600 ? 0.5 : 0.8;
     svg.style.width = `${Math.max(room, Math.round(w * least))}px`;
   }
@@ -225,7 +249,9 @@
   function draw() {
     if (queued) return;
     queued = true;
-    requestAnimationFrame(async () => {
+    // A timer, not requestAnimationFrame: a window in the background gets no frames,
+    // and its diagrams must still be drawn.
+    setTimeout(async () => {
       queued = false;
       for (const f of document.querySelectorAll(FITTING)) { f.removeAttribute("data-fit"); fit(f); const a = f.closest("figure.diagram.anim"); if (a) show(a); }
       const list = [...document.querySelectorAll(".dstage.wait:not([data-busy])")];
@@ -253,7 +279,7 @@
           if (g.dataset.src === key) { g.innerHTML = svg; g.classList.remove("wait"); g.removeAttribute("data-src"); g.removeAttribute("data-busy"); fit(g); const a = g.closest("figure.diagram.anim"); if (a) show(a); }
         }
       }
-    });
+    }, 16);
   }
 
   // Each paint of the page sets innerHTML, so a watch on the DOM finds new placeholders.
