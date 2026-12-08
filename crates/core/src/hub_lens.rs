@@ -162,6 +162,105 @@ pub fn picked_for(paths: &Paths, repo: &str, number: u64, files: &[String]) -> V
     lens::picked(&all, &picks, repo, files).into_iter().cloned().collect()
 }
 
+/// How long a fetched source stays fresh.
+const FETCH_EVERY: u64 = 3600;
+/// The longest one clone or fetch may take.
+const GIT_SECS: u64 = 600;
+/// Tests name a folder of local repos in place of GitHub.
+const GIT_BASE_VAR: &str = "SB_LENS_GIT_BASE";
+/// One clone or fetch at a time: two runs never check out one clone at once.
+static SOURCES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+fn git(dir: Option<&Path>, args: &[&str]) -> Res<String> {
+    let mut cmd = std::process::Command::new("git");
+    if let Some(d) = dir {
+        cmd.arg("-C").arg(d);
+    }
+    cmd.args(["-c", "core.fsmonitor=false", "-c", "protocol.file.allow=always"]).args(args);
+    cmd.env("GIT_TERMINAL_PROMPT", "0");
+    let out = crate::base::output_within(cmd, GIT_SECS)?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        return Err(err.lines().last().unwrap_or("git failed").trim().to_owned());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+}
+
+/// Clones or fetches a GitHub source, at most once an hour, and checks out its
+/// branch. Returns the folder and the commit it is at.
+fn github_source(root: &Path, owner: &str, name: &str, branch: &str) -> Res<(PathBuf, String)> {
+    let dir = root.join(owner).join(name);
+    let base = std::env::var(GIT_BASE_VAR).unwrap_or_else(|_| "https://github.com".into());
+    let url = format!("{}/{owner}/{name}.git", base.trim_end_matches('/'));
+    if !dir.join(".git").exists() {
+        std::fs::create_dir_all(dir.parent().unwrap_or(root)).map_err(|e| e.to_string())?;
+        git(None, &["clone", "--quiet", "--filter=blob:none", "--no-checkout", "--", &url, &dir.to_string_lossy()])?;
+    }
+    let stamp = dir.join(".git").join(format!("sb-fetched-{}", branch.replace('/', "_")));
+    let fresh = std::fs::read_to_string(&stamp).ok().and_then(|t| t.trim().parse::<u64>().ok()).is_some_and(|t| now().saturating_sub(t) < FETCH_EVERY);
+    let at = format!("refs/sb/lens/{}", branch);
+    if !fresh {
+        git(Some(&dir), &["fetch", "--quiet", "--no-tags", "origin", &format!("+refs/heads/{branch}:{at}")])?;
+        let _ = std::fs::write(&stamp, now().to_string());
+    }
+    git(Some(&dir), &["checkout", "--quiet", "--force", "--detach", &at])?;
+    let commit = git(Some(&dir), &["rev-parse", "--short=12", "HEAD"])?;
+    Ok((dir, commit))
+}
+
+/// The lenses of a run as it reads them: each source fetched and pinned, and the
+/// folders the run may read. A folder that `lens_check::folder_ok` refuses is left
+/// out (SPEC 44.7, L3).
+pub fn prepare(paths: &Paths, cfg: &Config, lenses: &[Lens]) -> (Vec<lens::LensRun>, Vec<String>) {
+    let _one = SOURCES.lock().unwrap_or_else(|p| p.into_inner());
+    let root = sources_dir(paths);
+    let home = crate::paths::home_dir();
+    let mut roots = vec![root.to_string_lossy().into_owned()];
+    roots.extend(cfg.review.spec_clones.iter().map(|c| crate::expand(c).to_string_lossy().into_owned()));
+    let roots = bytes(&roots);
+    let mut dirs: Vec<String> = vec![];
+    let mut runs = vec![];
+    for l in lenses {
+        let mut sources = vec![];
+        for src in &l.head.sources {
+            let got = match lens::Source::parse(src) {
+                Some(lens::Source::GitHub { owner, name, branch }) => github_source(&root, &owner, &name, &branch),
+                Some(f @ lens::Source::Folder(_)) => {
+                    let d = f.folder(&root, &home);
+                    let commit = git(Some(&d), &["rev-parse", "--short=12", "HEAD"]).unwrap_or_default();
+                    Ok((d, commit))
+                }
+                None => Err("not owner/name@branch or a folder".into()),
+            };
+            let run = match got {
+                Ok((d, commit)) => {
+                    let ds = d.to_string_lossy().into_owned();
+                    if lens_check::folder_ok(ds.as_bytes(), &roots) {
+                        if !dirs.contains(&ds) {
+                            dirs.push(ds.clone());
+                        }
+                        lens::SourceRun { source: src.clone(), folder: Some(ds), commit, error: None }
+                    } else {
+                        lens::SourceRun { source: src.clone(), folder: None, commit: String::new(), error: Some("it is not under the sources folder or a spec clone".into()) }
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!(target: "sb::lens", lens = %l.id, source = %src, error = %e, "lens source not read");
+                    lens::SourceRun { source: src.clone(), folder: None, commit: String::new(), error: Some(e) }
+                }
+            };
+            sources.push(run);
+        }
+        let web = l.head.web.iter().filter(|w| lens_check::domain_ok(w.as_bytes(), &bytes(&cfg.review.web_domains))).cloned().collect();
+        runs.push(lens::LensRun { id: l.id.clone(), title: l.head.title.clone(), version: l.head.version, sources, text: l.text.clone(), diagrams: l.head.diagrams.clone(), web });
+    }
+    (runs, dirs)
+}
+
 impl Hub {
     pub fn lens_list(&self) -> Value {
         list_in(&lens_dir(&self.paths))
@@ -233,6 +332,39 @@ mod tests {
         assert!(save_in(&dir, &cfg, f.clone()).unwrap_err().contains("not one of your spec clones"));
         cfg.review.spec_clones = vec!["~/specs/".into()];
         assert!(save_in(&dir, &cfg, f).is_ok());
+    }
+
+    #[test]
+    fn a_github_source_is_cloned_pinned_and_read_only_under_the_roots() {
+        let p = paths("src");
+        let up = p.home.join("up/OffchainLabs/prysm.git");
+        std::fs::create_dir_all(&up).unwrap();
+        let g = |args: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(&up).args(args).output().unwrap().status.success(), "{args:?}");
+        g(&["init", "-q", "-b", "develop"]);
+        std::fs::write(up.join("fc.go"), "package fc\n").unwrap();
+        g(&["add", "."]);
+        g(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "one"]);
+        std::env::set_var(GIT_BASE_VAR, format!("file://{}", p.home.join("up").display()));
+        let mut cfg = Config::default();
+        let dir = lens_dir(&p);
+        let mut f = form("prysm");
+        f.sources = vec!["OffchainLabs/prysm@develop".into(), "nope/missing@main".into()];
+        let l = save_in(&dir, &cfg, f).unwrap();
+        let (runs, dirs) = prepare(&p, &cfg, std::slice::from_ref(&l));
+        let want = sources_dir(&p).join("OffchainLabs/prysm");
+        assert_eq!(dirs, [want.to_string_lossy().into_owned()]);
+        assert!(want.join("fc.go").exists(), "the branch is checked out");
+        let s = &runs[0].sources;
+        assert_eq!(s[0].commit.len(), 12);
+        assert!(s[1].folder.is_none() && s[1].error.is_some(), "a source that fails is said, not read");
+        // A folder source outside the roots is never read, whatever the lens says.
+        let mut bad = l.clone();
+        bad.head.sources = vec!["/etc".into()];
+        let (runs, dirs) = prepare(&p, &cfg, &[bad.clone()]);
+        assert!(dirs.is_empty() && runs[0].sources[0].error.is_some());
+        cfg.review.spec_clones = vec!["/etc".into()];
+        assert_eq!(prepare(&p, &cfg, &[bad]).1, ["/etc"], "a spec clone is a root");
+        std::env::remove_var(GIT_BASE_VAR);
     }
 
     #[test]

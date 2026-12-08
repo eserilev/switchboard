@@ -515,7 +515,9 @@ pub fn remove_tree(main: &Path, tree: &Path, force: bool) -> Result<(), String> 
 
 /// The prompt for the guide session.
 /// `base` is the merge base that the checker uses: the agent diffs against it.
-pub fn prompt(template: &str, pr: &PrInfo, head: &str, base: &str, specs: &[String], web: &[String]) -> String {
+/// `lenses`: the "Lenses for this PR" part (`lens::section`), empty with no lens.
+/// It goes where `{{lenses}}` is; a prompt of yours with no `{{lenses}}` gets it at the end.
+pub fn prompt(template: &str, pr: &PrInfo, head: &str, base: &str, specs: &[String], web: &[String], lenses: &str) -> String {
     let files: Vec<String> = pr
         .files
         .iter()
@@ -538,7 +540,10 @@ pub fn prompt(template: &str, pr: &PrInfo, head: &str, base: &str, specs: &[Stri
             .collect::<Vec<_>>()
             .join("\n")
     };
+    let template = if template.contains("{{lenses}}") || lenses.is_empty() { template.to_owned() } else { format!("{template}\n\n{{{{lenses}}}}") };
     template
+        // First: a lens text is data, so nothing in it is a placeholder.
+        .replace("{{lenses}}", "\u{0}LENSES\u{0}")
         .replace("{{style}}", STYLE.trim_end())
         // Every kind for now; a lens (SPEC 44) will pick them.
         .replace("{{diagram_kinds}}", &crate::diagram::docs(&crate::diagram::KINDS))
@@ -551,6 +556,7 @@ pub fn prompt(template: &str, pr: &PrInfo, head: &str, base: &str, specs: &[Stri
         .replace("{{body}}", pr.body.trim())
         .replace("{{specs}}", &specs)
         .replace("{{web}}", &web)
+        .replace("\u{0}LENSES\u{0}", lenses)
 }
 
 /// Checks a guide from `guide_set_steps`. Paths must exist at `head`, lines must be in the file.
@@ -1835,14 +1841,23 @@ mod tests {
                 deletions: 1,
             }],
         };
-        let p = prompt(DEFAULT_PROMPT, &pr, "abc123", "def456", &["~/specs".into()], &["eips.ethereum.org".into()]);
+        let p = prompt(DEFAULT_PROMPT, &pr, "abc123", "def456", &["~/specs".into()], &["eips.ethereum.org".into()], "");
         assert!(!p.contains("{{"), "unfilled field in:\n{p}");
         assert!(crate::diagram::KINDS.iter().all(|k| p.contains(&format!("  - `{k}`"))), "every diagram kind is in the prompt");
         assert!(p.contains("- eips.ethereum.org"));
         // The agent diffs against the base the checker uses, not a branch that can be old.
         assert!(p.contains(r#"["-U0", "def456", "HEAD"]"#), "{p}");
         assert!(!p.contains("merge-base HEAD"), "{p}");
-        let none = prompt(DEFAULT_PROMPT, &pr, "abc123", "def456", &[], &[]);
+        let none = prompt(DEFAULT_PROMPT, &pr, "abc123", "def456", &[], &[], "");
+        assert!(!none.contains("Lenses for this PR"), "no lens: no lens part");
+        // The lenses go before the checker rules, and a lens text is not filled in.
+        let lens = crate::lens::LensRun { id: "prysm".into(), title: "Compare with Prysm".into(), version: 1, text: "Mind {{base}} here.".into(), ..Default::default() };
+        let with = prompt(DEFAULT_PROMPT, &pr, "abc123", "def456", &[], &[], &crate::lens::section(&[lens]));
+        assert!(with.find("Lenses for this PR:").unwrap() < with.find("The app checks the guide").unwrap());
+        assert!(with.contains("Mind {{base}} here."), "a lens text is data");
+        assert_eq!(with.replace(&crate::lens::section(&[crate::lens::LensRun { id: "prysm".into(), title: "Compare with Prysm".into(), version: 1, text: "Mind {{base}} here.".into(), ..Default::default() }]), ""), none, "the same prompt, plus the lens part");
+        let own = prompt("Review {{number}}.", &pr, "a", "b", &[], &[], "LENSES");
+        assert_eq!(own, "Review 7.\n\nLENSES", "a prompt of yours with no {{lenses}} gets them at the end");
         assert!(none.contains("Sites you can fetch:\n(none)"));
         assert!(p.contains("a.rs (+3 -1)") && p.contains("abc123") && p.contains("~/specs"));
         assert!(p.contains("guide_set_steps"));

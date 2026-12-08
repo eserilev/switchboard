@@ -63,6 +63,9 @@ pub(crate) struct ReviewState {
     pub pending_turn: bool,
     /// The pending review on GitHub (SPEC 11.8.1). In memory only.
     pub sync: crate::hub_sync::SyncRun,
+    /// The lenses of the last full guide run, as it read them (SPEC 44.3). An update
+    /// resumes that session, so it reads the same folders again with no fetch.
+    pub lens_run: Vec<crate::lens::LensRun>,
 }
 
 impl ReviewState {
@@ -93,6 +96,7 @@ impl ReviewState {
             mentions: vec![],
             show: None,
             pending_turn: false,
+            lens_run: vec![],
             sync: Default::default(),
         }
     }
@@ -1432,7 +1436,7 @@ impl Hub {
 
     /// Runs the guide session: a new one, or a resume with an update prompt.
     fn run_guide(&self, id: &str, pr: &PrInfo, update: Option<String>) -> Res<()> {
-        let (tree, head, base, session, connection) = {
+        let (tree, head, base, session, connection, repo, number, old_lenses) = {
             let r = self.reviews.lock().unwrap();
             let r = r.get(id).ok_or("gone")?;
             (
@@ -1444,6 +1448,9 @@ impl Hub {
                     .connection
                     .clone()
                     .unwrap_or_else(|| self.active_connection()),
+                r.row.repo.clone(),
+                r.row.number,
+                r.lens_run.clone(),
             )
         };
         self.set_status(
@@ -1460,11 +1467,35 @@ impl Hub {
             Some(p) => std::fs::read_to_string(expand(p)).map_err(|err| format!("{p}: {err}"))?,
             None => review::DEFAULT_PROMPT.to_owned(),
         };
-        let specs = spec_dirs(&config);
+        let mut specs = spec_dirs(&config);
+        // The lenses (SPEC 44): a new run picks and fetches them; an update resumes
+        // the session that read them, so it gets the same folders and no fetch.
+        let lens_run = match update {
+            Some(_) => old_lenses,
+            None => {
+                let files: Vec<String> = pr.files.iter().map(|f| f.path.clone()).collect();
+                let picked = if number > 0 { crate::hub_lens::picked_for(&self.paths, &repo, number, &files) } else { vec![] };
+                let (runs, _) = crate::hub_lens::prepare(&self.paths, &config, &picked);
+                if !runs.is_empty() {
+                    tracing::info!(target: "sb::lens", review = id, lenses = ?runs.iter().map(|l| format!("{}@{}", l.id, l.version)).collect::<Vec<_>>(), "lenses picked");
+                }
+                runs
+            }
+        };
+        for l in &lens_run {
+            for f in l.sources.iter().filter_map(|s| s.folder.clone()) {
+                if !specs.contains(&f) {
+                    specs.push(f);
+                }
+            }
+        }
+        if let Some(r) = self.reviews.lock().unwrap().get_mut(id) {
+            r.lens_run = lens_run.clone();
+        }
         let prompt = match update.clone() {
             Some(u) => u,
             None => {
-                let mut p = review::prompt(&template, pr, &head, &base, &specs, &config.review.web_domains);
+                let mut p = review::prompt(&template, pr, &head, &base, &spec_dirs(&config), &config.review.web_domains, &crate::lens::section(&lens_run));
                 p += &self.round_prompt(id)?;
                 p
             }
@@ -1726,6 +1757,9 @@ impl Hub {
 
     pub(crate) fn guide_set(&self, id: &str, guide: Value) -> Res<()> {
         let mut guide = normalize(guide)?;
+        // The lenses this run read come from the hub, never from the agent (SPEC 44.3).
+        let lens_run = self.reviews.lock().unwrap().get(id).map(|r| r.lens_run.clone()).unwrap_or_default();
+        set_lens_run(&mut guide, &lens_run);
         let model = self.model(id)?;
         // The diagrams first (SPEC 11.18). A bad one goes back to the agent and counts as
         // a try; on the last try the guide goes on without it.
@@ -1833,7 +1867,7 @@ impl Hub {
         let model = self.model(id)?;
         // Only the changed step must pass; a bad take elsewhere (from a guide that an
         // update completed) goes, so it never blocks this step.
-        let changed: Value = json!({ "steps": guide["steps"].as_array().map(|a| a.iter().filter(|s| s["id"] == step).cloned().collect::<Vec<_>>()).unwrap_or_default() });
+        let changed: Value = json!({ "partial": true, "lens_run": guide.get("lens_run").cloned().unwrap_or(json!([])), "steps": guide["steps"].as_array().map(|a| a.iter().filter(|s| s["id"] == step).cloned().collect::<Vec<_>>()).unwrap_or_default() });
         crate::take::check(&model, &changed)?;
         let guide = crate::take::strip_bad(&model, &guide);
         coverage::check_guide(&model, &guide).map_err(|r| r.text())?;
@@ -3443,6 +3477,21 @@ fn normalize(mut guide: Value) -> Res<Value> {
     Ok(guide)
 }
 
+/// Puts the lenses the run read into the guide, over anything the agent wrote
+/// there, and drops `partial`, which only an update's check may set (SPEC 44.3).
+fn set_lens_run(guide: &mut Value, runs: &[crate::lens::LensRun]) {
+    let Some(o) = guide.as_object_mut() else { return };
+    o.remove("partial");
+    match serde_json::to_value(runs) {
+        Ok(v) if !runs.is_empty() => {
+            o.insert("lens_run".into(), v);
+        }
+        _ => {
+            o.remove("lens_run");
+        }
+    }
+}
+
 /// Threads that wait for an answer.
 static BUSY: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
@@ -3690,6 +3739,18 @@ mod tests {
         assert!(p.contains("`builder_params.slot - 1,`"));
         assert!(p.contains("- Use safe_sub."));
         assert!(p.ends_with("saturating or safe?"));
+    }
+
+    #[test]
+    fn the_agent_cannot_write_which_lenses_ran() {
+        let forged = json!({"lens_run": [{"id": "fake", "version": 9}], "partial": true, "steps": []});
+        let mut g = forged.clone();
+        set_lens_run(&mut g, &[]);
+        assert!(g.get("lens_run").is_none() && g.get("partial").is_none());
+        let mut g = forged;
+        set_lens_run(&mut g, &[crate::lens::LensRun { id: "prysm".into(), title: "P".into(), version: 2, ..Default::default() }]);
+        assert_eq!(g["lens_run"], json!([{"id": "prysm", "title": "P", "version": 2}]));
+        assert!(g.get("partial").is_none());
     }
 
     #[test]

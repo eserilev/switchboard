@@ -61,7 +61,7 @@ The guide object has: `pr` {repo, number, head}, `context` [{label, ref}], `take
   - Only note real problems that you checked in the code. No note is better than a wrong note. Do not praise.
 - The guide's `take`: your opinion of the whole PR, `{verdict, summary, notes}`. `summary`: two or three sentences: is it ready, and what must happen first. Do not say which pages or tools you used, only what you could not check. `notes`: only what belongs to no step, such as a spec rule with no code.
 
-The app checks the guide with a verified checker before the reviewer sees it:
+{{lenses}}The app checks the guide with a verified checker before the reviewer sees it:
 - Every added line (side "new") and every removed line (side "old") of the diff must be inside a range. Call the `git` tool with `diff` and `["-U0", "{{base}}", "HEAD"]` to see every changed line.
 - Every range must hold at least one changed line, and every line of a range must be at most 20 lines from a changed line. So split a step into several ranges instead of one large range.
 - Every binary file must be in some step's `files`.

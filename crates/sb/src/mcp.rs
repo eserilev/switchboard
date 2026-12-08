@@ -38,7 +38,8 @@ pub fn tools() -> Value {
             "text": { "type": "string" },
             "file": { "type": "string" },
             "side": { "type": "string", "enum": ["new", "old"] },
-            "line": { "type": "integer", "description": "A line of a changed file on that side. Leave out for a note with no line." }
+            "line": { "type": "integer", "description": "A line of a changed file on that side. Leave out for a note with no line." },
+            "lens": { "type": "string", "description": "The id of the lens this note is for, when the prompt lists lenses. Leave out otherwise." }
         },
         "required": ["severity", "text"]
     });
@@ -49,7 +50,20 @@ pub fn tools() -> Value {
             "verdict": { "type": "string", "enum": ["good", "change", "question"] },
             "checked": { "type": "string", "description": "What you checked. Required for good." },
             "summary": { "type": "string" },
-            "notes": { "type": "array", "items": note }
+            "notes": { "type": "array", "items": note },
+            "lenses": {
+                "type": "array",
+                "description": "Only in the guide's take, only when the prompt lists lenses: one entry for each lens.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "id": { "type": "string" },
+                        "verdict": { "type": "string", "enum": ["good", "change", "question"] },
+                        "checked": { "type": "string", "description": "What you compared or looked at for this lens, in one sentence." }
+                    },
+                    "required": ["id", "verdict", "checked"]
+                }
+            }
         },
         "required": ["verdict"]
     });

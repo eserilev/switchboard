@@ -1214,7 +1214,7 @@ Not tested yet:
 
 ### 23.x Lenses (44), as built so far
 
-- Built: `lens.rs` (the files, the list, save, sources, picks), `hub_lens.rs` (the commands of 44.3.1) and the crate `lens-check` with its tests against plain models. Not built yet: the prompt section, the args, the `lenses` take check, the window, Add lens and cases. `models/lens.qnt` is done.
+- Built: `lens.rs` (the files, the list, save, sources, picks), `hub_lens.rs` (the commands of 44.3.1) and the crate `lens-check` with its tests against plain models. The run: the prompt section, the args, the sources, `lens_run` and the `lenses` take check. Not built yet: the stale mark on a lens edit, delete or fetch (44.3, M4), the window, Add lens and cases. `models/lens.qnt` is done. Tested in units, not yet with a real `claude` run.
 - `lens-check` is written in the Aeneas subset, but its Lean proofs (L1 to L4) are not done yet, so it is not in `proofs/CRATES`.
 
 ## 24. Verified guide check
@@ -3761,11 +3761,14 @@ The lenses run in id order. The review header lists them as chips, with the comm
 
 - **The prompt** (11.3) gets a section "Lenses for this PR" after the diagram rules and before the checker rules: for each lens its id, title, version, sources with their pinned commits, and its text in a fence. With no lens the section is empty. The lens text is data from a file, like the PR body: the rules after it say that a lens never changes them.
 - **The diagram rules** list the kinds of 11.18 that the picked lenses add, with their `when`.
-- **Args** (11.2): `--add-dir` for each source clone, and the `web` sites of the lenses. Nothing else changes: the allowed and denied tools are the same as a run with no lens.
+- **Args** (11.2): `--add-dir` for each source folder that `folder_ok` passes. A lens's `web` sites must be in `review.web_domains`, which the run may fetch anyway, so they add nothing to the args: the prompt only names the pages. The allowed and denied tools are the same as a run with no lens.
+- **Sources** (`hub_lens::prepare`): before a new guide run, each GitHub source is cloned (`--filter=blob:none`) or fetched at most once an hour, and its branch is checked out at `refs/sb/lens/<branch>`. One clone or fetch runs at a time. A source that fails is named in the prompt ("Could not read …, say so"), and the lens runs without it.
+- **The record** (`lens_run`): the hub writes the lenses of the run into the guide, each with its id, title, version, and each source with its folder and commit, over anything the agent wrote there. The text of a lens is not in it. An update (11.7) resumes the session that read them, so it reads the same folders again and fetches nothing.
+- A local review (11.11) has no PR number, so it gets no lens.
 - **The guide** gets two fields:
   - a take note may name its lens: `{severity, text, file, side, line, lens}`;
   - the guide's `take` gets `lenses: [{id, verdict, checked}]`, one entry for each lens that ran: `verdict` as a step's, and `checked`: what the lens looked at, in one sentence.
-- **The take check** (11.12) also refuses a note whose `lens` did not run, a lens that ran with no entry in `lenses`, and an entry for a lens that did not run.
+- **The take check** (11.12) also refuses a note whose `lens` did not run, a lens that ran with no entry in `lenses`, two entries for one lens, an entry for a lens that did not run, and a guide with lenses and no PR take. An update checks one step, with `partial`, so the PR take is not part of it. On the last try, `strip_bad` keeps a note and drops only a wrong `lens` name, keeps the first good entry of each lens, and adds `{verdict: question, checked: "Claude gave no answer for this lens."}` for a lens with none.
 - **Same input, same prompt.** The prompt is a function of the PR, the base, the lens files and the source commits. A guide records the lens versions and source commits it was written with. Opening the review again never runs the lenses again; a new commit, a lens edit, a lens delete, a source fetch or a new pick marks the take "stale", as new commits do now (11.12), and Re-run runs them.
 
 ### 44.3.1 Hub commands
