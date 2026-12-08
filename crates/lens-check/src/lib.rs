@@ -96,8 +96,21 @@ pub fn parts(s: &[u8]) -> (Vec<usize>, Vec<usize>) {
     (starts, ends)
 }
 
-/// One part of a pattern against one part of a path: `*` matches any bytes.
-pub fn part_matches(pat: &[u8], p0: usize, p1: usize, path: &[u8], q0: usize, q1: usize) -> bool {
+/// Only `*` in `pat[i..p1]`.
+pub fn only_stars(pat: &[u8], i0: usize, p1: usize) -> bool {
+    let mut i = i0;
+    while i < p1 {
+        if pat[i] != b'*' {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The scan of `part_matches`: where the pattern stands when the whole part of
+/// the path is read, or `NONE` when it cannot match.
+pub fn part_scan(pat: &[u8], p0: usize, p1: usize, path: &[u8], q0: usize, q1: usize) -> usize {
     let mut i = p0;
     let mut j = q0;
     let mut star = NONE;
@@ -118,20 +131,23 @@ pub fn part_matches(pat: &[u8], p0: usize, p1: usize, path: &[u8], q0: usize, q1
         }
         if !step {
             if star == NONE {
-                return false;
+                return NONE;
             }
             i = star + 1;
             mark += 1;
             j = mark;
         }
     }
-    while i < p1 {
-        if pat[i] != b'*' {
-            return false;
-        }
-        i += 1;
+    i
+}
+
+/// One part of a pattern against one part of a path: `*` matches any bytes.
+pub fn part_matches(pat: &[u8], p0: usize, p1: usize, path: &[u8], q0: usize, q1: usize) -> bool {
+    let i = part_scan(pat, p0, p1, path, q0, q1);
+    if i == NONE {
+        return false;
     }
-    true
+    only_stars(pat, i, p1)
 }
 
 /// The part `pat[p0..p1]` is `**`.
@@ -139,11 +155,21 @@ fn is_globstar(pat: &[u8], p0: usize, p1: usize) -> bool {
     same(pat, p0, p1, b"**", 0, 2)
 }
 
-/// A pattern against a path. Parts split at `/`; `*` matches within one part and
-/// a part `**` matches any number of whole parts, none too.
-pub fn matches(pat: &[u8], path: &[u8]) -> bool {
-    let (ps, pe) = parts(pat);
-    let (qs, qe) = parts(path);
+/// Only `**` parts from part `i0` on.
+pub fn only_globstars(pat: &[u8], ps: &[usize], pe: &[usize], i0: usize) -> bool {
+    let mut i = i0;
+    while i < ps.len() {
+        if !is_globstar(pat, ps[i], pe[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The scan of `matches`, part by part: where the pattern stands when every part
+/// of the path is read, or `NONE` when it cannot match.
+pub fn parts_scan(pat: &[u8], ps: &[usize], pe: &[usize], path: &[u8], qs: &[usize], qe: &[usize]) -> usize {
     let mut i = 0;
     let mut j = 0;
     let mut star = NONE;
@@ -164,20 +190,38 @@ pub fn matches(pat: &[u8], path: &[u8]) -> bool {
         }
         if !step {
             if star == NONE {
-                return false;
+                return NONE;
             }
             i = star + 1;
             mark += 1;
             j = mark;
         }
     }
-    while i < ps.len() {
-        if !is_globstar(pat, ps[i], pe[i]) {
-            return false;
-        }
-        i += 1;
+    i
+}
+
+/// A pattern against a path. Parts split at `/`; `*` matches within one part and
+/// a part `**` matches any number of whole parts, none too.
+pub fn matches(pat: &[u8], path: &[u8]) -> bool {
+    let (ps, pe) = parts(pat);
+    let (qs, qe) = parts(path);
+    let i = parts_scan(pat, &ps, &pe, path, &qs, &qe);
+    if i == NONE {
+        return false;
     }
-    true
+    only_globstars(pat, &ps, &pe, i)
+}
+
+/// Some file matches `pat`.
+pub fn any_file(pat: &[u8], files: &[Vec<u8>]) -> bool {
+    let mut b = 0;
+    while b < files.len() {
+        if matches(pat, &files[b]) {
+            return true;
+        }
+        b += 1;
+    }
+    false
 }
 
 /// Some file matches some pattern; no pattern means any file.
@@ -187,12 +231,8 @@ pub fn wakes(when: &[Vec<u8>], files: &[Vec<u8>]) -> bool {
     }
     let mut a = 0;
     while a < when.len() {
-        let mut b = 0;
-        while b < files.len() {
-            if matches(&when[a], &files[b]) {
-                return true;
-            }
-            b += 1;
+        if any_file(&when[a], files) {
+            return true;
         }
         a += 1;
     }
@@ -236,8 +276,8 @@ pub fn picks(lenses: &[LensIn], repo: &[u8], files: &[Vec<u8>]) -> Vec<bool> {
     out
 }
 
-/// No part between two `/` is `..`, and no NUL.
-pub fn plain_path(p: &[u8]) -> bool {
+/// No part between two `/` is `..`.
+pub fn no_dotdot(p: &[u8]) -> bool {
     let (s, e) = parts(p);
     let mut k = 0;
     while k < s.len() {
@@ -246,6 +286,11 @@ pub fn plain_path(p: &[u8]) -> bool {
         }
         k += 1;
     }
+    true
+}
+
+/// No NUL byte.
+pub fn no_nul(p: &[u8]) -> bool {
     let mut i = 0;
     while i < p.len() {
         if p[i] == 0 {
@@ -254,6 +299,14 @@ pub fn plain_path(p: &[u8]) -> bool {
         i += 1;
     }
     true
+}
+
+/// No part between two `/` is `..`, and no NUL.
+pub fn plain_path(p: &[u8]) -> bool {
+    if !no_dotdot(p) {
+        return false;
+    }
+    no_nul(p)
 }
 
 /// `folder` is `root` or under it: `root`, then `/`, then more.
@@ -318,9 +371,8 @@ pub fn count(list: &[Vec<u8>], id: &[u8]) -> usize {
     n
 }
 
-/// The guide answered the lenses that ran: each has one entry in `entries`, each
-/// entry is one that ran, and each note's lens is one that ran.
-pub fn answers_ok(ran: &[Vec<u8>], entries: &[Vec<u8>], notes: &[Vec<u8>]) -> bool {
+/// Each of `ran` is in `entries` exactly once.
+pub fn each_once(ran: &[Vec<u8>], entries: &[Vec<u8>]) -> bool {
     let mut k = 0;
     while k < ran.len() {
         if count(entries, &ran[k]) != 1 {
@@ -328,19 +380,29 @@ pub fn answers_ok(ran: &[Vec<u8>], entries: &[Vec<u8>], notes: &[Vec<u8>]) -> bo
         }
         k += 1;
     }
-    k = 0;
-    while k < entries.len() {
-        if count(ran, &entries[k]) == 0 {
-            return false;
-        }
-        k += 1;
-    }
-    k = 0;
-    while k < notes.len() {
-        if count(ran, &notes[k]) == 0 {
+    true
+}
+
+/// Each of `xs` is in `ran`.
+pub fn all_ran(xs: &[Vec<u8>], ran: &[Vec<u8>]) -> bool {
+    let mut k = 0;
+    while k < xs.len() {
+        if count(ran, &xs[k]) == 0 {
             return false;
         }
         k += 1;
     }
     true
+}
+
+/// The guide answered the lenses that ran: each has one entry in `entries`, each
+/// entry is one that ran, and each note's lens is one that ran.
+pub fn answers_ok(ran: &[Vec<u8>], entries: &[Vec<u8>], notes: &[Vec<u8>]) -> bool {
+    if !each_once(ran, entries) {
+        return false;
+    }
+    if !all_ran(entries, ran) {
+        return false;
+    }
+    all_ran(notes, ran)
 }
