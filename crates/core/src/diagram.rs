@@ -370,10 +370,7 @@ fn block_tree(d: &Value, errs: &mut Vec<String>) -> String {
             Some("empty") => text += " · EMPTY",
             _ => {}
         }
-        let st = s(b, "status").unwrap_or("normal");
-        if st == "invalid" {
-            text = format!("✕ {text}");
-        }
+        // The status shows as the colour of the box only: red is enough.
         let mut lines = vec![text];
         if let Some(l) = s(b, "label").filter(|l| !l.trim().is_empty()) {
             lines.push(esc(l.trim()));

@@ -54,7 +54,7 @@
           // "classic": the newer looks draw a light shadow that glows on a dark page.
           look: "classic",
           // Natural size: a wide tree scrolls sideways in its box, and its text stays readable.
-          flowchart: { curve: "basis", padding: 6, nodeSpacing: 24, rankSpacing: 32, htmlLabels: false, wrappingWidth: 260, useMaxWidth: false },
+          flowchart: { curve: "basis", padding: 10, nodeSpacing: 24, rankSpacing: 32, htmlLabels: false, wrappingWidth: 260, useMaxWidth: false },
           state: { useMaxWidth: false },
           sequence: {
             mirrorActors: false, useMaxWidth: false, showSequenceNumbers: true,
@@ -179,14 +179,16 @@
   }, true);
 
   // A wide diagram shrinks to fit its box, but never below 80%: smaller text is hard
-  // to read, so past that the box scrolls sideways.
+  // to read, so past that the box scrolls sideways. A phone has sharp pixels and a
+  // narrow box, so there it goes down to 50%.
   function fit(f) {
     const svg = f.querySelector("svg");
     const box = f.closest("figure.diagram") || f;
     const room = box.clientWidth - 24;
     const w = svg?.viewBox?.baseVal?.width || svg?.getBoundingClientRect().width || 0;
     if (!svg || !w || room <= 0 || w <= room) return;
-    svg.style.width = `${Math.max(room, Math.round(w * 0.8))}px`;
+    const least = room < 600 ? 0.5 : 0.8;
+    svg.style.width = `${Math.max(room, Math.round(w * least))}px`;
   }
 
   const WAITING = "figure.diagram.wait, .dstage.wait";

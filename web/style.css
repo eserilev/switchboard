@@ -627,11 +627,20 @@ tr.gap .hidden { color: var(--muted); font-size: 11px; }
 .md pre { margin: .4em 0 .7em; padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; }
 .md pre code { background: none; border: 0; padding: 0; font-size: 12px; white-space: pre; }
 /* A diagram from the agent (web/diagram.js). The source shows until Mermaid draws it. */
+/* A diagram draws in the dark colours of the desktop (Mermaid's theme reads them once),
+   so its box keeps them too: the phone's light theme sets other --fg and --line. */
+figure.diagram { --fg: #dfe4ec; --line: #2c3442; --muted: #8b95a6; --panel: #1a1f28; --panel-2: #212835; --accent: #d9b56c; color: var(--fg); color-scheme: dark; }
 figure.diagram { margin: .6em 0 .9em; padding: 14px 12px; max-width: 100%; box-sizing: border-box; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; text-align: center; }
 figure.diagram svg { max-width: none; height: auto; }
 figure.diagram svg * { filter: none !important; }
 figure.diagram svg .node rect, figure.diagram svg rect.actor { rx: 6px; ry: 6px; }
-figure.diagram svg .edgeLabel, figure.diagram svg .edgeLabel * { font-size: 12px; }
+/* Labels are HTML inside the SVG, and Mermaid sized each box for its own font. The
+   page's styles for p (the phone's are bigger) must not reach them, or the text is cut. */
+figure.diagram svg foreignObject * { font-family: var(--body) !important; font-size: 13px !important; line-height: 1.5 !important; margin: 0 !important; padding: 0 !important; letter-spacing: normal !important; text-rendering: geometricPrecision; }
+figure.diagram svg { text-rendering: geometricPrecision; }
+/* A scaled-down label can come out a few pixels wider than Mermaid measured: show it whole. */
+figure.diagram svg foreignObject { overflow: visible; }
+figure.diagram svg .edgeLabel, figure.diagram svg .edgeLabel * { font-size: 12px !important; }
 figure.diagram.wait pre, figure.diagram.bad pre, .dstage.wait pre, .dstage.bad pre { margin: 0; text-align: left; opacity: .6; }
 /* The player of a diagram that plays step by step. */
 figure.diagram.anim { text-align: left; }
@@ -651,6 +660,10 @@ figure.diagram svg rect.note.dnow { stroke: var(--accent) !important; }
 figure.diagram svg text, figure.diagram svg line, figure.diagram svg path, figure.diagram svg rect { transition: opacity .35s, fill .35s, stroke .35s; }
 section.drawn { margin: 12px 0; }
 section.drawn .dlabel { font: 600 12px/1.4 var(--body); color: var(--claude-fg); margin-bottom: 2px; }
+/* The phone: its own Claude colour, and buttons big enough for a thumb. */
+.m section.drawn .dlabel { color: var(--claude); font: 600 13px/1.4 var(--sans); }
+.m .dplay { gap: 8px; font: 14px/1.4 var(--sans); }
+.m .dplay .dbtn { font: 600 15px/1 var(--sans); min-height: 40px; min-width: 44px; padding: 0 14px; border-radius: 8px; }
 figure.diagram figcaption { margin-top: 8px; text-align: left; font: 12px/1.4 var(--body); color: var(--error); }
 .md blockquote { margin: .4em 0; padding-left: 10px; border-left: 3px solid var(--line); color: var(--muted); }
 .md a { color: var(--accent); text-decoration: none; cursor: pointer; }
