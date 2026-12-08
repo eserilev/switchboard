@@ -626,6 +626,14 @@ tr.gap .hidden { color: var(--muted); font-size: 11px; }
 .md code { font: 12.5px/1.4 var(--mono); background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
 .md pre { margin: .4em 0 .7em; padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; }
 .md pre code { background: none; border: 0; padding: 0; font-size: 12px; white-space: pre; }
+/* A diagram from the agent (web/diagram.js). The source shows until Mermaid draws it. */
+figure.diagram { margin: .6em 0 .9em; padding: 14px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; text-align: center; }
+figure.diagram svg { max-width: 100%; height: auto; }
+figure.diagram svg * { filter: none !important; }
+figure.diagram svg .node rect, figure.diagram svg rect.actor { rx: 6px; ry: 6px; }
+figure.diagram svg .edgeLabel, figure.diagram svg .edgeLabel * { font-size: 12px; }
+figure.diagram.wait pre, figure.diagram.bad pre { margin: 0; text-align: left; opacity: .6; }
+figure.diagram figcaption { margin-top: 8px; text-align: left; font: 12px/1.4 var(--body); color: var(--error); }
 .md blockquote { margin: .4em 0; padding-left: 10px; border-left: 3px solid var(--line); color: var(--muted); }
 .md a { color: var(--accent); text-decoration: none; cursor: pointer; }
 .md a:hover { text-decoration: underline; }

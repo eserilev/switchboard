@@ -422,6 +422,11 @@
     const w = $("#rguide .what");
     check("guide markdown shows an image as text and keeps only http(s) links", !!w && !w.querySelector("img") && w.textContent.includes("leak") && !w.querySelector('a[href^="javascript"]') && !!w.querySelector('a[href="https://example.com/spec"]'), w?.innerHTML);
   }
+  {
+    // A ```mermaid block is a diagram; until Mermaid draws it, it shows its source as text.
+    const f = $("#rguide .what figure.diagram");
+    check("a mermaid block in the guide is a diagram, and its source stays text", !!f && f.textContent.includes("flowchart LR") && !f.querySelector("img") && !window.__xss, f?.outerHTML || $("#rguide .what")?.innerHTML);
+  }
   // Why, Claude's answers to the checks, and Claude's take (SPEC 11.12).
   check("the step says what breaks as its own sentence, with no set lead and no step-of-its-own line", $("#rguide .lead")?.textContent === "A wrong slot builds a block with the wrong inclusion list." && getComputedStyle($("#rguide .lead")).fontWeight === "600"
     && !$("#rguide .whysplit") && !$("#rguide").textContent.includes("It matters because"), $("#rguide .lead")?.textContent);

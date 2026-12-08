@@ -47,6 +47,9 @@
   mdr.html = (h) => esc(typeof h === "string" ? h : h?.text ?? "");
   mdr.image = (href, title, text) => esc(text || href || "");
   mdr.link = (href, title, text) => (/^https?:\/\//.test(href || "") ? `<a href="${esc(href)}">${text}</a>` : text);
+  // A ```mermaid block is a diagram (web/diagram.js).
+  const plainCode = mdr.code.bind(mdr);
+  mdr.code = (code, lang, escaped) => (/^mermaid\b/.test(lang || "") && window.sbDiagram ? window.sbDiagram.html(code) : plainCode(code, lang, escaped));
   const md = (s) => { try { return marked.parse(String(s ?? ""), { renderer: mdr, gfm: true }); } catch (_) { return esc(s); } };
   const mdi = (s) => { try { return marked.parseInline(String(s ?? ""), { renderer: mdr, gfm: true }); } catch (_) { return esc(s); } };
   // Links open in the browser, not in the app window.

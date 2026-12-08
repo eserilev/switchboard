@@ -21,7 +21,7 @@
   let R = {
     id: "r1", kind: "pr", repo: "sigp/lighthouse", number: 10566, title: "Fix redb backend bugs", head: "abc", round: 1, status: "ready",
     guide: { take: { verdict: "change", summary: "compact() can fail.", notes: [] }, steps: [
-      { id: "s1", title: "The story", what: "**Before:** it swallowed errors.\n\n**Now:** it returns them." },
+      { id: "s1", title: "The story", what: "**Before:** it swallowed errors.\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n**Now:** it returns them." },
       { id: "s2", title: "Data column index: keep errors", what: "It returns the error now.", check: ["Do we want to log it too?"], take: { verdict: "change", notes: [note] }, ranges: [] },
     ] },
     steps: [{ id: "s1", checked: true, stale: false }], dismissed: [], drafts: [], threads: [], summary: "",
@@ -343,6 +343,9 @@
   location.hash = "#review/r1/2";
   await wait(60);
   check("#review/<id>/<n> opens that step", $(".top").textContent.includes("Step 2 of 2"));
+  location.hash = "#review/r1/1";
+  await wait(60);
+  check("a mermaid block in a step is a diagram between its paragraphs", !!$(".m-what figure.diagram") && $(".m-what figure.diagram").textContent.includes("flowchart LR") && [...$$(".m-what > p")].map((p) => p.textContent).join("|") === "Before: it swallowed errors.|Now: it returns them.", $(".m-what")?.innerHTML);
   location.hash = "#review/r1/2/notes";
   await wait(400);
   check("#review/<id>/<n>/notes scrolls to the note cards", $(".body").scrollTop > 0 || $("#notes").getBoundingClientRect().top < window.innerHeight, $(".body").scrollTop);

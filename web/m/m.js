@@ -28,7 +28,9 @@
     }).join("");
   }
   const mdi = (s) => linkify(esc(s).replace(/`([^`]+)`/g, (_, c) => `<code>${c.replace(/([/:])/g, "$1<wbr>")}</code>`).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>"));
-  const md = (s) => String(s ?? "").split(/\n\s*\n/).map((p) => `<p>${mdi(p.trim()).replace(/\n/g, "<br>")}</p>`).join("");
+  const para = (s) => String(s ?? "").split(/\n\s*\n/).filter((p) => p.trim()).map((p) => `<p>${mdi(p.trim()).replace(/\n/g, "<br>")}</p>`).join("");
+  // A ```mermaid block is a diagram (web/diagram.js); the text around it is paragraphs.
+  const md = (s) => String(s ?? "").split(/^```mermaid[^\n]*\n([\s\S]*?)^```[ \t]*$/m).map((part, i) => (i % 2 ? (window.sbDiagram ? window.sbDiagram.html(part) : `<pre>${esc(part)}</pre>`) : para(part))).join("");
   const SEVS = ["must", "should", "nit", "question"];
   const noteKey = (sid, n) => `${sid}|${n.severity}|${n.file || ""}:${n.line || ""}|${n.text}`;
   const ICON = {
