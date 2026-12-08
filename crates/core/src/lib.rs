@@ -27,6 +27,7 @@ pub mod hub_sync;
 pub mod hub_tasks;
 pub mod hub_today;
 pub mod lamp;
+pub mod lens;
 pub mod mail;
 pub mod memory;
 pub mod mentions;

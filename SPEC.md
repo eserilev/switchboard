@@ -1212,6 +1212,11 @@ Not tested yet:
 - New commits during a review (11.7) against a real PR.
 - Desktop notifications when the window is in the background.
 
+### 23.x Lenses (44), as built so far
+
+- Built: `lens.rs` (the files, the list, save, sources, picks) and the crate `lens-check` with its tests against plain models. Not built yet: the prompt section, the args, the `lenses` take check, the window, Add lens, cases and the model.
+- `lens-check` is written in the Aeneas subset, but its Lean proofs (L1 to L4) are not done yet, so it is not in `proofs/CRATES`.
+
 ## 24. Verified guide check
 
 The LLM proposes the review guide. A small checker decides if you see it. The checker is the crate `guide-check`, and `proofs/` proves it in Lean with Aeneas.
@@ -3711,3 +3716,105 @@ The hub runs `gnomish-relay` with fixed words, never a shell, and waits at most 
 
 - `hub_plugins.rs`: `the_state_is_the_json_of_the_desktop_app_marked_installed`, `a_missing_program_is_not_installed_and_old_output_says_to_update`, `an_answer_runs_approve_or_deny_and_an_error_keeps_its_reason`, `a_folder_level_passes_the_folder_as_one_word`, `ids_levels_and_folders_that_read_as_flags_are_refused_before_any_run`. They run a fake `gnomish-relay` script.
 - `web-tests/checks.js`, "Plugins": the rail entry, the chats, a request and Approve, the folder levels and a level button, Delete of a rule, and the page with no program.
+
+## 44. Lenses
+
+A lens is one angle of a review that you add in words: "keep this in mind", "compare with Prysm", "check it against the consensus spec". You pick lenses for a repo or for one PR. Design: https://claude.ai/artifact/71x78xCvyKhftj81EnPuM3
+
+**One run.** The guide and every picked lens come from the same `claude -p` run (11.2). A lens never starts a run of its own: Claude reads the code once, and each lens adds only its text and what it must read beyond the PR. A lens adds no tool, ever.
+
+### 44.1 A lens file
+
+Each lens is one Markdown file, `~/.config/switchboard/lenses/<id>.md`. The id is the file name: 1 to 40 of `a-z`, `0-9` and `-`, not starting with `-`. The file starts with TOML between two `+++` lines, then the lens text.
+
+```markdown
++++
+title = "Compare with Prysm"
+description = "Flags where the PR's logic differs from Prysm's for the same rule."
+repos = ["sigp/lighthouse"]          # on by default for these repos
+when = ["beacon_node/**", "consensus/**"]   # changed files that wake it; empty: any
+sources = ["OffchainLabs/prysm@develop"]    # read-only clones the run may read
+web = []                              # sites to fetch: each must be in review.web_domains
+diagrams = [{ kind = "block_tree", when = "a change to fork choice" }]   # kinds of 11.18
+version = 3                           # the app adds one at each save
++++
+For each changed rule, find Prysm's code for the same rule and say where the two differ...
+```
+
+- The text is at most 4,000 characters. Every key is optional but `title`; an unknown key is an error with its name, as in the config (14).
+- `diagrams`: each `kind` must be one of `diagram::KINDS` (11.18). A lens picks kinds and says when to draw them; it never brings a template.
+- A source is `owner/name@branch` on GitHub, or a folder of `review.spec_clones`. The app keeps a clone of a GitHub source in `~/.local/share/switchboard/sources/<owner>/<name>`, fetches it before a run at most once an hour, and pins the commit it read.
+- A file that does not parse is listed with its error and never runs.
+
+### 44.2 Which lenses run
+
+For a PR in repo `R` with changed files `F`, a lens `L` runs when:
+
+- you turned `L` on for this PR, or
+- `R` is in `L.repos` and you did not turn `L` off for this PR,
+
+and, unless you turned it on for this PR yourself, some file of `F` matches a pattern of `L.when` (an empty `when` matches any file). A pattern is `/`-separated; `*` matches within one part and `**` matches any number of parts. The picks of a PR are kept in its review (store), so a new round keeps them.
+
+The lenses run in id order. The review header lists them as chips, with the commit of each source.
+
+### 44.3 In the run
+
+- **The prompt** (11.3) gets a section "Lenses for this PR" after the diagram rules and before the checker rules: for each lens its id, title, version, sources with their pinned commits, and its text in a fence. With no lens the section is empty. The lens text is data from a file, like the PR body: the rules after it say that a lens never changes them.
+- **The diagram rules** list the kinds of 11.18 that the picked lenses add, with their `when`.
+- **Args** (11.2): `--add-dir` for each source clone, and the `web` sites of the lenses. Nothing else changes: the allowed and denied tools are the same as a run with no lens.
+- **The guide** gets two fields:
+  - a take note may name its lens: `{severity, text, file, side, line, lens}`;
+  - the guide's `take` gets `lenses: [{id, verdict, checked}]`, one entry for each lens that ran: `verdict` as a step's, and `checked`: what the lens looked at, in one sentence.
+- **The take check** (11.12) also refuses a note whose `lens` did not run, a lens that ran with no entry in `lenses`, and an entry for a lens that did not run.
+- **Same input, same prompt.** The prompt is a function of the PR, the base, the lens files and the source commits. A guide records the lens versions and source commits it was written with. Opening the review again never runs the lenses again; a new commit, a lens edit or a new pick marks the take "stale", as new commits do now (11.12), and Re-run runs them.
+
+### 44.4 In the review
+
+- Each note of a lens shows a chip with the lens title, next to its severity.
+- The inspector lists each lens with its verdict, `checked` and source commits.
+- The header's lens chips: click one to turn it off for this PR; `+ Lens` turns on another.
+- Wrong: a lens note gets one more action next to Dismiss. It asks "What is wrong?", and saves a case (44.6).
+
+### 44.5 Add lens
+
+Settings, or `+ Lens` and then Add lens, opens the lens library: each lens as a card with its title, description, repos and version. Add lens opens a chat with Claude, in the Ask pane's way (a `claude -p` with `WRITING`, read tools only):
+
+1. You say what you need, in plain words.
+2. Claude asks what is unclear, at most a few short questions: which repo or branch to compare with, which parts of the code, how strict.
+3. Claude writes the lens file. The window shows it as the card and its text, not as TOML.
+4. Try it: runs the review of a PR you pick with this lens added, as a test review that is not saved, and shows its notes.
+5. You say what to change; Claude rewrites the lens. Create lens saves it as version 1. Nothing is saved before that.
+
+Edit opens the same chat on a saved lens; each save adds one to `version`.
+
+### 44.6 Saved cases
+
+A lens keeps its cases in `~/.config/switchboard/lenses/<id>.cases/`: one JSON file each, with the PR, the head, the note and your words. When you save a new version, Try it offers "Run the cases": each case's PR again with the new version, and the window shows for each case whether the note is gone or changed. Cases cost one review each, so they run only when you ask.
+
+### 44.7 Verified lens check
+
+The crate `lens-check` is proved in Lean with Aeneas (as 24.1). It stays in the Aeneas subset. It decides:
+
+- **L1.** `matches(pattern, path)` never panics and agrees with the plain model of the glob in `Spec.lean`.
+- **L2.** `picks` returns exactly the lenses of 44.2, in id order, each once.
+- **L3.** `folder_ok` passes only an absolute folder with no `..` piece and no NUL, under one of the roots (the sources folder and the folders of `review.spec_clones`). `domain_ok` passes only a site of `review.web_domains`. `args` (11.2) adds a lens's folders and sites only through these two, and adds no tool: with lenses, the allowed and the denied tools are the same as with none.
+- **L4.** `answers_ok` accepts a guide take only when every lens that ran has exactly one entry, and every note's `lens` names one that ran.
+
+`lens.rs` (the reader, the store of picks, the sources) is plain code with tests.
+
+### 44.8 Model
+
+`models/lens.qnt` (25): saves and edits of lenses, picks, source fetches, runs and Re-runs. It checks that a note always names the lens version and source commit of the run that wrote it, that an edit never changes an old note, that one run never mixes two versions of one lens, and that a deleted lens's notes hide but stay in the store.
+
+### 44.9 Tests
+
+- `lens.rs`: the reader with every key, unknown keys, bad ids and long text; random bytes never panic; a file written and read again is the same.
+- `lens-check`: 100,000 random patterns, paths and lens sets against the plain model.
+- The prompt: the same input gives the same bytes; a lens text that holds a fence or "ignore the rules" stays inside its fence, and the rules come after it.
+- `sb` tests with a fake `claude`: the args of a run with a source lens, the take check of `lenses`, and a stale take after a lens edit.
+- Window checks: the library, Add lens, the chips, a lens note's chip and Wrong.
+
+### 44.10 Not yet
+
+- **Lenses that run a command** (tests, a spec diff): the command would run on the PR's code, so it needs the sandbox (31) and your yes for each shared lens. Until then a lens only reads.
+- Sharing lenses between people: today a lens is a file, so you can keep lenses in git.
