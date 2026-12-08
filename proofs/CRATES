@@ -4,3 +4,4 @@ outq OutQ
 git-argcheck GitArgCheck
 diffparse DiffParse
 draftmove DraftMove
+lens-check LensCheck

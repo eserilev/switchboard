@@ -3,6 +3,7 @@ import OutQ
 import GitArgCheck
 import DiffParse
 import DraftMove
+import LensCheck
 
 /-!
 # The theorems, stated
@@ -498,6 +499,69 @@ def H2_github_repo_finds_the_parts : Prop :=
 
 end RefArgs
 
+/-! ## The lens check (SPEC 44.7)
+
+L1 to L4 are about `lens-check`. The definitions are in `LensCheck/Spec.lean`, written
+from SPEC 44.2 and 44.7, not from the Rust:
+- `partMatch`: one part of a pattern against one part of a path; `*` matches any bytes
+  (none too), any other byte only itself.
+- `partsMatch`: a part `**` matches any number of whole parts (none too); any other part
+  matches one part by `partMatch`. `globMatch pat path`: both split at `/`.
+- `SameCi a b`: the same bytes with ASCII case ignored.
+- `Runs repos when on off repo files` (`RunsL` for one lens): `on`, or not `off`, the
+  repo is in `repos` (case ignored), and `when` is empty or some pattern matches some
+  file.
+- `Under f r`: `r` is not empty and `f` is `r`, or `r` then `/` and more (a root that
+  ends in `/` already has it). `FolderOk`: `f` starts with `/`, has no `..` part and no
+  NUL byte, and is under one of the roots. `DomainOk`: not empty, and in the list with
+  case ignored.
+- `AnswersOk ran entries notes`: each lens that ran has exactly one entry, each entry
+  is a lens that ran, and each note's lens is one that ran.
+The bounds on the lengths (a pattern below `Usize.max - 2` bytes, a path or a folder
+below `Usize.max`) always hold in practice: the bytes are in memory.
+-/
+
+section Lens
+
+open LensCheck.Spec
+
+/-- **L1.** `matches` never panics, and it says yes exactly when the glob model says the
+pattern matches the path. -/
+def L1_matches_is_the_glob : Prop :=
+  ∀ (pat path : Slice U8), pat.val.length + 2 ≤ Usize.max → path.val.length + 1 ≤ Usize.max →
+    lens_check.«matches» pat path ⦃ r => r = globMatch pat.val path.val ⦄
+
+/-- **L2.** `picks` never panics, and it gives one answer for each lens, in order: lens
+`k` runs exactly when SPEC 44.2 says it does. -/
+def L2_picks_are_the_rule : Prop :=
+  ∀ (lenses : Slice lens_check.LensIn) (repo : Slice U8) (files : Slice (alloc.vec.Vec U8)),
+    (∀ l ∈ lenses.val, ∀ w ∈ l.when.val, w.val.length + 2 ≤ Usize.max) →
+    (∀ f ∈ files.val, f.val.length + 1 ≤ Usize.max) →
+    lens_check.picks lenses repo files ⦃ out => out.val.length = lenses.val.length ∧
+      ∀ (k : Nat) (l : lens_check.LensIn), lenses.val[k]? = some l →
+        ∃ b, out.val[k]? = some b ∧ (b = true ↔ RunsL l repo.val (files.val.map (·.val))) ⦄
+
+/-- **L3.** `folder_ok` never panics, and it passes a folder exactly when it is absolute,
+has no `..` part and no NUL byte, and is under one of the roots. -/
+def L3_folder_ok_decides : Prop :=
+  ∀ (folder : Slice U8) (roots : Slice (alloc.vec.Vec U8)), folder.val.length + 1 ≤ Usize.max →
+    lens_check.folder_ok folder roots ⦃ r => (r = true ↔ FolderOk folder.val (roots.val.map (·.val))) ⦄
+
+/-- **L3.** `domain_ok` never panics, and it passes a site exactly when it is not empty
+and is in the list, case ignored. -/
+def L3_domain_ok_decides : Prop :=
+  ∀ (d : Slice U8) (domains : Slice (alloc.vec.Vec U8)),
+    lens_check.domain_ok d domains ⦃ r => (r = true ↔ DomainOk d.val (domains.val.map (·.val))) ⦄
+
+/-- **L4.** `answers_ok` never panics, and it accepts exactly when each lens that ran has
+one entry, each entry is a lens that ran, and each note names a lens that ran. -/
+def L4_answers_ok_decides : Prop :=
+  ∀ (ran entries notes : Slice (alloc.vec.Vec U8)),
+    lens_check.answers_ok ran entries notes ⦃ r => (r = true ↔
+      AnswersOk (ran.val.map (·.val)) (entries.val.map (·.val)) (notes.val.map (·.val))) ⦄
+
+end Lens
+
 theorem check_G1 : G1_check_decides_accept := GuideCheck.Check.check_spec
 
 theorem check_G2 : G2_every_change_is_covered :=
@@ -666,5 +730,30 @@ theorem check_H2 : H2_github_repo_finds_the_parts := fun u o n h =>
   WP.spec_mono (GitArgCheck.GitHub.github_repo_spec u) (fun _ hr => hr.2 o n h)
 
 end RefArgsProofs
+
+section LensProofs
+
+theorem check_L1 : L1_matches_is_the_glob := fun pat path h1 h2 =>
+  LensCheck.Glob.matches_spec pat path h1 h2
+
+theorem check_L2 : L2_picks_are_the_rule := fun lenses repo files hw hf =>
+  LensCheck.Pick.picks_spec lenses repo files (fun l hl => ⟨by
+    intro w hm
+    simp only [List.mem_map] at hm
+    obtain ⟨x, hx, rfl⟩ := hm
+    exact hw l hl x hx, by
+    intro f hm
+    simp only [List.mem_map] at hm
+    obtain ⟨x, hx, rfl⟩ := hm
+    exact hf x hx⟩)
+
+theorem check_L3_folder : L3_folder_ok_decides := fun folder roots h =>
+  LensCheck.Pick.folder_ok_spec folder roots (by omega)
+
+theorem check_L3_domain : L3_domain_ok_decides := LensCheck.Pick.domain_ok_spec
+
+theorem check_L4 : L4_answers_ok_decides := LensCheck.Pick.answers_ok_spec
+
+end LensProofs
 
 end Statements

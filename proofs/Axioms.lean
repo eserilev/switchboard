@@ -47,3 +47,8 @@ import Statements
 #print axioms Statements.check_H2
 #print axioms Statements.check_M1
 #print axioms Statements.check_M2
+#print axioms Statements.check_L1
+#print axioms Statements.check_L2
+#print axioms Statements.check_L3_folder
+#print axioms Statements.check_L3_domain
+#print axioms Statements.check_L4

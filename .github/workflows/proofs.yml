@@ -18,6 +18,8 @@ on:
       - "crates/diffparse/**"
       # The draft move kernel (SPEC 24.4).
       - "crates/draftmove/**"
+      # The lens check (SPEC 44.7).
+      - "crates/lens-check/**"
   pull_request:
     paths:
       - "crates/guide-check/**"
@@ -33,6 +35,8 @@ on:
       - "crates/diffparse/**"
       # The draft move kernel (SPEC 24.4).
       - "crates/draftmove/**"
+      # The lens check (SPEC 44.7).
+      - "crates/lens-check/**"
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:

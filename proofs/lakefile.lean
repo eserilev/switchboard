@@ -17,5 +17,7 @@ package guidecheck
 
 @[default_target] lean_lib DraftMove {}
 
+@[default_target] lean_lib LensCheck {}
+
 -- The approved theorem statements, checked against the proofs on every build.
 @[default_target] lean_lib Statements {}
