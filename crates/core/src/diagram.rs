@@ -20,6 +20,28 @@ use std::collections::{HashMap, HashSet};
 
 pub const KINDS: [&str; 5] = ["block_tree", "message_flow", "states", "checkpoints", "slot_timeline"];
 
+/// What the agent reads about each kind: when to use it and its fields. In the order of
+/// `KINDS`. A lens picks kinds by name; it never brings a template or a text of its own.
+const DOCS: [&str; 5] = [
+    include_str!("../../../prompts/diagrams/block_tree.md"),
+    include_str!("../../../prompts/diagrams/message_flow.md"),
+    include_str!("../../../prompts/diagrams/states.md"),
+    include_str!("../../../prompts/diagrams/checkpoints.md"),
+    include_str!("../../../prompts/diagrams/slot_timeline.md"),
+];
+
+/// The text of `{{diagram_kinds}}` in the guide prompt: the docs of the given kinds, in
+/// the order of `KINDS`, whatever the order asked. An unknown name is left out.
+pub fn docs(kinds: &[&str]) -> String {
+    KINDS
+        .iter()
+        .zip(DOCS)
+        .filter(|(k, _)| kinds.contains(k))
+        .map(|(_, d)| d.trim_end())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 const MAX_LABEL: usize = 40;
 const MAX_NODES: usize = 12;
 const MAX_ACTORS: usize = 6;
@@ -768,8 +790,17 @@ mod tests {
     }
 
     #[test]
+    fn docs_follow_the_order_of_kinds_and_skip_unknown_names() {
+        let all = docs(&KINDS);
+        let at: Vec<usize> = KINDS.iter().map(|k| all.find(&format!("  - `{k}`")).unwrap()).collect();
+        assert!(at.windows(2).all(|w| w[0] < w[1]), "{at:?}");
+        assert_eq!(docs(&["states", "block_tree", "pie"]), docs(&["block_tree", "states"]));
+        assert!(!docs(&["states"]).contains("block_tree") && docs(&[]).is_empty());
+    }
+
+    #[test]
     fn the_example_in_the_prompt_draws() {
-        let p = crate::review::DEFAULT_PROMPT;
+        let p = &docs(&KINDS);
         let at = p.find("For example, block B").and_then(|n| p[n..].find('`').map(|k| n + k + 1)).expect("the prompt has a block_tree example");
         let ex = &p[at..p[at..].find('`').map(|n| at + n).unwrap()];
         let d: Value = serde_json::from_str(ex).expect("the example is JSON");

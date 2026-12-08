@@ -1,0 +1,1 @@
+  - `states`, for the states of one thing and what moves it: `{"kind": "states", "initial", "states": [{"id", "label", "bad"}], "transitions": [{"from", "to", "on", "wrong"}]}`. Every state must be reachable from `initial`.

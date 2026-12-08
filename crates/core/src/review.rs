@@ -540,6 +540,8 @@ pub fn prompt(template: &str, pr: &PrInfo, head: &str, base: &str, specs: &[Stri
     };
     template
         .replace("{{style}}", STYLE.trim_end())
+        // Every kind for now; a lens (SPEC 44) will pick them.
+        .replace("{{diagram_kinds}}", &crate::diagram::docs(&crate::diagram::KINDS))
         .replace("{{number}}", &pr.number.to_string())
         .replace("{{title}}", &pr.title)
         .replace("{{head}}", head)
@@ -1749,6 +1751,7 @@ mod tests {
         };
         let p = prompt(DEFAULT_PROMPT, &pr, "abc123", "def456", &["~/specs".into()], &["eips.ethereum.org".into()]);
         assert!(!p.contains("{{"), "unfilled field in:\n{p}");
+        assert!(crate::diagram::KINDS.iter().all(|k| p.contains(&format!("  - `{k}`"))), "every diagram kind is in the prompt");
         assert!(p.contains("- eips.ethereum.org"));
         // The agent diffs against the base the checker uses, not a branch that can be old.
         assert!(p.contains(r#"["-U0", "def456", "HEAD"]"#), "{p}");

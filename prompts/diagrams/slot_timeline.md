@@ -1,0 +1,1 @@
+  - `slot_timeline`, for what happens when inside a slot: `{"kind": "slot_timeline", "slot_ms": 12000, "marks": [{"at_ms", "label"}], "events": [{"at_ms", "actor", "label", "late"}]}`. Marks are deadlines; `late`: true shows an event in red.

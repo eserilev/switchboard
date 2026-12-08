@@ -1,0 +1,1 @@
+  - `checkpoints`, for justification and finality: `{"kind": "checkpoints", "checkpoints": [{"id", "epoch", "parent", "state", "label"}], "votes": [{"source", "target", "label"}]}`. `state`: "finalized", "justified", "unrealized" or "none". A vote goes from an earlier epoch to a later one; `label` such as "70%".
