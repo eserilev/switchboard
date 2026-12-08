@@ -13,6 +13,10 @@ pub const MAX_TEXT: usize = 4000;
 /// The longest id.
 pub const MAX_ID: usize = 40;
 
+/// The diagram kinds of the app (SPEC 11.18). A lens picks from these; the app
+/// keeps the templates. When `diagram.rs` lands this is `diagram::KINDS`.
+pub const KINDS: &[&str] = &["block_tree", "message_flow", "states", "checkpoints", "slot_timeline"];
+
 /// A diagram kind a lens adds, and when to draw it (SPEC 11.18).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 #[serde(deny_unknown_fields)]

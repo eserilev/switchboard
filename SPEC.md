@@ -1214,7 +1214,7 @@ Not tested yet:
 
 ### 23.x Lenses (44), as built so far
 
-- Built: `lens.rs` (the files, the list, save, sources, picks) and the crate `lens-check` with its tests against plain models. Not built yet: the prompt section, the args, the `lenses` take check, the window, Add lens and cases. `models/lens.qnt` is done.
+- Built: `lens.rs` (the files, the list, save, sources, picks), `hub_lens.rs` (the commands of 44.3.1) and the crate `lens-check` with its tests against plain models. Not built yet: the prompt section, the args, the `lenses` take check, the window, Add lens and cases. `models/lens.qnt` is done.
 - `lens-check` is written in the Aeneas subset, but its Lean proofs (L1 to L4) are not done yet, so it is not in `proofs/CRATES`.
 
 ## 24. Verified guide check
@@ -3753,7 +3753,7 @@ For a PR in repo `R` with changed files `F`, a lens `L` runs when:
 - you turned `L` on for this PR, or
 - `R` is in `L.repos` and you did not turn `L` off for this PR,
 
-and, unless you turned it on for this PR yourself, some file of `F` matches a pattern of `L.when` (an empty `when` matches any file). A pattern is `/`-separated; `*` matches within one part and `**` matches any number of parts. The picks of a PR are kept in its review (store), so a new round keeps them.
+and, unless you turned it on for this PR yourself, some file of `F` matches a pattern of `L.when` (an empty `when` matches any file). A pattern is `/`-separated; `*` matches within one part and `**` matches any number of parts. The picks of a PR are kept by PR (`owner/name#n`) in `~/.local/share/switchboard/lens-picks.json`, not in one review, so a new round or a new review of the same PR keeps them. A PR back to the defaults leaves no row.
 
 The lenses run in id order. The review header lists them as chips, with the commit of each source.
 
@@ -3767,6 +3767,18 @@ The lenses run in id order. The review header lists them as chips, with the comm
   - the guide's `take` gets `lenses: [{id, verdict, checked}]`, one entry for each lens that ran: `verdict` as a step's, and `checked`: what the lens looked at, in one sentence.
 - **The take check** (11.12) also refuses a note whose `lens` did not run, a lens that ran with no entry in `lenses`, and an entry for a lens that did not run.
 - **Same input, same prompt.** The prompt is a function of the PR, the base, the lens files and the source commits. A guide records the lens versions and source commits it was written with. Opening the review again never runs the lenses again; a new commit, a lens edit, a lens delete, a source fetch or a new pick marks the take "stale", as new commits do now (11.12), and Re-run runs them.
+
+### 44.3.1 Hub commands
+
+| Command | Class (41.7) | Does |
+|---|---|---|
+| `lens_list()` | read | The lenses by id, the files that do not parse with their errors, and the diagram kinds. |
+| `lens_save(lens)` | admin | Saves a lens as its next version. A site must be in `review.web_domains`, and a folder source must be a spec clone, else the error says to add it in Settings first. |
+| `lens_remove(id)` | admin | Removes the file; its notes stay (44.8). |
+| `lens_picks(repo, number)` | read | What you turned on and off for one PR. |
+| `lens_pick(repo, number, id, on)` | review | `on`: true turns the lens on for the PR, false off, null back to the repo's default. |
+
+Why admin: a lens changes what every later review run reads, as `settings_save` does.
 
 ### 44.4 In the review
 

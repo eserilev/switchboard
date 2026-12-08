@@ -49,7 +49,7 @@ pub const ARGS: u8 = 4;
 pub const READ_CMDS: &[u8] = b"panes open_prs pane_chat mail_list mail_agents connections repos layouts settings reviews review_prior \
 review_chat review_view review_diff review_file_rows review_context review_files \
 review_file_diff review_drafts_text review_post_preview tasks task_history today \
-today_job today_repo_check review_step_note relay_state today_board today_watching";
+today_job today_repo_check review_step_note relay_state today_board today_watching lens_list lens_picks";
 
 /// Commands that change a review, a list or a mark, and post a review to GitHub.
 /// They run no agent and no program of yours.
@@ -58,7 +58,7 @@ review_draft review_pin_edit review_draft_edit review_comment review_summary \
 review_post review_range review_mark_reviewed review_base review_base_update \
 today_done today_later today_looked today_watch pane_seen pane_rename pane_reorder task_add \
 task_edit task_status task_move task_delete task_copy task_restore sprint_new \
-sprint_edit sprint_close task_link task_unlink";
+sprint_edit sprint_close task_link task_unlink lens_pick";
 
 /// Commands that start, or can start, a run of Claude that only reads: a guide, an
 /// answer, or the order of Today.
@@ -79,7 +79,7 @@ pane_collapse pane_image";
 pub const ADMIN_CMDS: &[u8] = b"pane_open shell_open nvim_open layout_open layout_save \
 settings_save connection_set trust_answer hub_restart task_start_plan handover_out \
 handover_take review_term review_nvim review_edit pane_close pane_resize part_resize \
-relay_folder relay_rule_remove";
+relay_folder relay_rule_remove lens_save lens_remove";
 
 /// True when `a[from..to]` equals `b`. Needs `from <= to <= a.len()`.
 pub fn equal_at(a: &[u8], from: usize, to: usize, b: &[u8]) -> bool {
