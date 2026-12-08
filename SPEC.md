@@ -1214,7 +1214,7 @@ Not tested yet:
 
 ### 23.x Lenses (44), as built so far
 
-- Built: `lens.rs` (the files, the list, save, sources, picks), `hub_lens.rs` (the commands of 44.3.1) and the crate `lens-check` with its tests against plain models. The run: the prompt section, the args, the sources, `lens_run` and the `lenses` take check. The window: the Lenses screen with the library and the form (44.5). The review: the lens part of the inspector, the chip on a lens note, and the stale line on a lens edit, remove or pick (44.4). Not built yet: the stale mark on a source fetch, Add lens with Claude (44.5), and cases (44.6). `models/lens.qnt` is done. Tested in units, not yet with a real `claude` run.
+- Built: `lens.rs` (the files, the list, save, sources, picks), `hub_lens.rs` (the commands of 44.3.1) and the crate `lens-check` with its tests against plain models. The run: the prompt section, the args, the sources, `lens_run` and the `lenses` take check. The window: the Lenses screen with the library and the form (44.5). The review: the lens part of the inspector, the chip on a lens note, and the stale line on a lens edit, remove or pick (44.4). Add lens with Claude, a chat above the form (44.5). Not built yet: the stale mark on a source fetch, Try it, the chat on Edit, and cases (44.6). `models/lens.qnt` is done. Tested in units, not yet with a real `claude` run.
 - `lens-check` is written in the Aeneas subset, but its Lean proofs (L1 to L4) are not done yet, so it is not in `proofs/CRATES`.
 
 ## 24. Verified guide check
@@ -3796,15 +3796,15 @@ Why admin: a lens changes what every later review run reads, as `settings_save` 
 
 ### 44.5 Add lens
 
-The rail has a Lenses screen, between Work and Plugins, in the Plugins layout. Its side column lists the lenses, and the files that do not parse with their error; the main part shows the picked lens as a card: its title, version, description, repos, the files that wake it, what it reads and fetches, its diagram kinds and its text, with Edit and Remove. With no lens, it says what a lens is and offers Add lens. Add lens and Edit open a form today: title, one line, what to look for, repos, files, code to read, pages and diagram kinds; its id is made from the title. The chat below replaces the form for Add lens; the form stays for small edits. Add lens opens a chat with Claude, in the Ask pane's way (a `claude -p` with `WRITING`, read tools only):
+The rail has a Lenses screen, between Work and Plugins, in the Plugins layout. Its side column lists the lenses, and the files that do not parse with their error; the main part shows the picked lens as a card: its title, version, description, repos, the files that wake it, what it reads and fetches, its diagram kinds and its text, with Edit and Remove. With no lens, it says what a lens is and offers Add lens. Edit opens a form: title, one line, what to look for, repos, files, code to read, pages and diagram kinds; its id is made from the title. Add lens opens the same form with a chat with Claude above it (`lens_chat`, a `claude -p` with `WRITING` and no tools, one per turn, in the background; the answer comes as the event `lens_chat` with its turn number, and an answer to an old turn is dropped). Claude asks a question or writes the whole lens as JSON; the hub checks it as a save would (`lens::check`, `check_reach`) before the form shows it. A later turn sends the form as it is on screen, with your edits:
 
 1. You say what you need, in plain words.
 2. Claude asks what is unclear, at most a few short questions: which repo or branch to compare with, which parts of the code, how strict.
 3. Claude writes the lens file. The window shows it as the card and its text, not as TOML.
-4. Try it: runs the review of a PR you pick with this lens added, as a test review that is not saved, and shows its notes.
+4. Not built yet: Try it, which runs the review of a PR you pick with this lens added, as a test review that is not saved, and shows its notes.
 5. You say what to change; Claude rewrites the lens. Create lens saves it as version 1. Nothing is saved before that.
 
-Edit opens the same chat on a saved lens; each save adds one to `version`.
+Each save adds one to `version`. Not built yet: the chat on Edit.
 
 ### 44.6 Saved cases
 

@@ -3,10 +3,12 @@
 // ~/.config/switchboard/lenses and runs the picked ones with the review guide.
 
 (() => {
-  const { invoke, esc, toast, $ } = window.SB;
+  const { invoke, listen, esc, toast, $ } = window.SB;
 
   // `v`: the last lens_list. `sel`: the shown lens id. `edit`: the form, or null.
-  const D = { v: null, error: null, sel: null, edit: null, busy: false };
+  // `chat`: the Add lens chat with Claude (SPEC 44.5): its lines, the turn that
+  // waits for an answer, and whether Claude has written a lens yet.
+  const D = { v: null, error: null, sel: null, edit: null, busy: false, chat: null };
   const view = () => $("#view-lenses");
   const lines = (t) => t.split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
   const slug = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "lens";
@@ -50,6 +52,16 @@
       <div class="lntext">${esc(l.text || "")}</div></section>`;
   }
 
+  function chatBox() {
+    const c = D.chat;
+    if (!c) return "";
+    const lines = c.talk.map((l) => `<div class="lnmsg ${l.who === "me" ? "me" : "claude"}">${esc(l.text)}</div>`).join("");
+    const hint = c.talk.length ? "" : '<p class="tk-dim">Say what the lens should look for, in your words. Claude asks what is unclear, then fills in the lens below. Nothing is saved until you press Create lens.</p>';
+    const wait = c.waiting ? '<div class="lnmsg claude wait">Claude is writing…</div>' : "";
+    return `<section class="plcard lnchat" aria-label="Write the lens with Claude"><div class="plctitle"><h2>Write it with Claude</h2></div><div class="lnmsgs">${hint}${lines}${wait}</div>
+      <form class="lnsay" id="ln-say"><input id="ln-said" placeholder="${c.made ? "Change it: shorter, only fork choice, stricter…" : "Compare each change with Prysm's code for the same rule"}" autocomplete="off" ${c.waiting ? "disabled" : ""}><button class="btn" type="submit" ${c.waiting ? "disabled" : ""}>Send</button></form></section>`;
+  }
+
   function form() {
     const f = D.edit;
     const kinds = D.v?.kinds || [];
@@ -72,7 +84,7 @@
   function body() {
     if (D.error) return `<p class="rerror">${esc(D.error)}</p>`;
     if (!D.v) return '<p class="plnone">Loading…</p>';
-    if (D.edit) return form();
+    if (D.edit) return chatBox() + form();
     const l = lens(D.sel);
     if (!l) return '<p class="plnone lnempty">No lenses yet. A lens is one more angle for every review of a repo, such as "compare with Prysm" or "check it against the consensus spec". <button type="button" class="btn small" data-new>Add lens</button></p>';
     return card(l);
@@ -84,18 +96,63 @@
 
   function startEdit(l) {
     D.edit = l ? { ...l, isNew: false } : { isNew: true, id: "", title: "", description: "", repos: [], when: [], sources: [], web: [], diagrams: [], text: "" };
+    D.chat = l ? null : { talk: [], turn: 0, waiting: false, made: false };
     draw();
-    $("#ln-t")?.focus();
+    (l ? $("#ln-t") : $("#ln-said"))?.focus();
+  }
+
+  // The form as it is on screen, as the hub takes a lens.
+  function formNow() {
+    const f = D.edit;
+    if (!$("#ln-t")) return f;
+    const diagrams = [...view().querySelectorAll("[data-kind]")].filter((c) => c.checked).map((c) => ({ kind: c.dataset.kind, when: view().querySelector(`[data-when="${c.dataset.kind}"]`).value.trim() }));
+    return { ...f, title: $("#ln-t").value.trim(), description: $("#ln-d").value.trim(), text: $("#ln-x").value.trim(),
+      repos: lines($("#ln-r").value), when: lines($("#ln-w").value), sources: lines($("#ln-s").value), web: lines($("#ln-web").value), diagrams };
+  }
+
+  async function say(text) {
+    const c = D.chat;
+    if (!c || c.waiting || !text.trim()) return;
+    D.edit = formNow();
+    c.talk.push({ who: "me", text: text.trim() });
+    c.turn += 1;
+    c.waiting = true;
+    draw();
+    const draft = c.made ? { ...D.edit, id: D.edit.id || "" } : null;
+    try {
+      await invoke("lens_chat", { turn: c.turn, talk: c.talk, draft });
+    } catch (e) {
+      c.waiting = false;
+      c.talk.pop();
+      toast(e);
+      draw();
+    }
+  }
+
+  // The answer of a turn: a question, a lens for the form, or an error.
+  function onAnswer(p) {
+    const c = D.chat;
+    if (!c || p.turn !== c.turn) return;
+    c.waiting = false;
+    if (p.error) {
+      c.talk.push({ who: "claude", text: p.error });
+    } else if (p.ask) {
+      c.talk.push({ who: "claude", text: p.ask });
+    } else if (p.lens) {
+      c.talk.push({ who: "claude", text: p.said || "Here is the lens. Change anything below, or tell me what to change." });
+      D.edit = { ...p.lens, isNew: true };
+      c.made = true;
+    }
+    if (!view().hidden) {
+      draw();
+      $("#ln-said")?.focus();
+    }
   }
 
   async function save() {
-    const f = D.edit;
-    const title = $("#ln-t").value.trim();
-    const diagrams = [...view().querySelectorAll("[data-kind]")].filter((c) => c.checked).map((c) => ({ kind: c.dataset.kind, when: view().querySelector(`[data-when="${c.dataset.kind}"]`).value.trim() }));
-    const out = {
-      id: f.isNew ? slug(title) : f.id, title, description: $("#ln-d").value.trim(), text: $("#ln-x").value.trim(),
-      repos: lines($("#ln-r").value), when: lines($("#ln-w").value), sources: lines($("#ln-s").value), web: lines($("#ln-web").value), diagrams,
-    };
+    const f = formNow();
+    const { isNew, version, ...rest } = f;
+    const out = { ...rest, id: isNew ? slug(f.title) : f.id };
     if (f.isNew && (D.v?.lenses || []).some((l) => l.id === out.id)) return toast(`A lens named ${out.id} is there already. Pick another title.`);
     if (D.busy) return;
     D.busy = true;
@@ -103,6 +160,7 @@
       const l = await invoke("lens_save", { lens: out });
       toast(`${l.title}: version ${l.version} saved.`);
       D.edit = null;
+      D.chat = null;
       D.sel = l.id;
     } catch (e) {
       toast(e);
@@ -132,7 +190,7 @@
     if ("new" in b.dataset) return startEdit(null);
     if (b.dataset.edit) return startEdit(lens(b.dataset.edit));
     if (b.dataset.remove) return remove(b.dataset.remove);
-    if ("cancel" in b.dataset) { D.edit = null; return draw(); }
+    if ("cancel" in b.dataset) { D.edit = null; D.chat = null; return draw(); }
   }
 
   function onChange(e) {
@@ -141,6 +199,12 @@
   }
 
   function onSubmit(e) {
+    if (e.target.id === "ln-say") {
+      e.preventDefault();
+      const t = $("#ln-said").value;
+      $("#ln-said").value = "";
+      return say(t);
+    }
     if (e.target.id !== "ln-form") return;
     e.preventDefault();
     save();
@@ -155,6 +219,7 @@
     view().addEventListener("click", onClick);
     view().addEventListener("change", onChange);
     view().addEventListener("submit", onSubmit);
+    listen("lens_chat", (e) => onAnswer(e.payload));
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", attach);
   else attach();

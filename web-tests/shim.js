@@ -180,6 +180,7 @@ window.__TAURI__ = {
           return l;
         }
         case "lens_pick": return { on: args.on ? [args.id] : [], off: args.on === false ? [args.id] : [] };
+        case "lens_chat": return { turn: args.turn };
         case "lens_remove": if (window.__lenses) window.__lenses.lenses = window.__lenses.lenses.filter((x) => x.id !== args.id); return null;
         // Jobs from the window (SPEC 39.13.4).
         case "today_repo_check": return args.repo === "eb/lh" ? { ok: true, private: true, issues: 40, prs: 3, labels: ["Critical", "High", "Low", "wontfix", "Bug Bounty"], kind: "reports", severity: ["Critical", "High", "Low"], hide_labels: ["wontfix"] } : Promise.reject(`You can't read ${args.repo}, or it does not exist.`);

@@ -63,7 +63,7 @@ sprint_edit sprint_close task_link task_unlink lens_pick";
 /// Commands that start, or can start, a run of Claude that only reads: a guide, an
 /// answer, or the order of Today.
 pub const ASK_CMDS: &[u8] = b"review_ask review_retake review_open review_update review_round review_retry \
-today_forget today_refresh today_sweep";
+today_forget today_refresh today_sweep lens_chat";
 
 /// Commands that make an agent act (free text to an agent with Bash, or a permit),
 /// or that close its pane or drop its changes.

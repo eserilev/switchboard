@@ -211,6 +211,7 @@ commands! {
     lens_list() -> Value => |h| Ok(h.lens_list());
     lens_save(lens: crate::hub_lens::LensForm) -> Value => |h| h.lens_save(lens);
     lens_remove(id: String) -> () => |h| h.lens_remove(&id);
+    lens_chat(turn: u64, talk: Vec<crate::hub_lens::ChatLine>, draft: Option<crate::hub_lens::LensForm>) -> Value => |h| h.lens_chat(turn, talk, draft);
     lens_picks(repo: String, number: u64) -> Value => |h| Ok(h.lens_picks(&repo, number));
     lens_pick(repo: String, number: u64, id: String, on: Option<bool>) -> Value => |h| h.lens_pick(&repo, number, &id, on);
     relay_state() -> Value => |h| h.relay_state();

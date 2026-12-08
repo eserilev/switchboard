@@ -1131,6 +1131,14 @@ body.phone { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(sa
 .lnans { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 0; border-top: 1px solid var(--line); }
 .lnans .tk-checked, .lnans .tk-dim { flex-basis: 100%; }
 .lnstale { margin: 4px 0 8px; color: var(--soft); font-size: 12px; }
+.lnchat { display: flex; flex-direction: column; }
+.lnmsgs { display: flex; flex-direction: column; gap: 8px; padding: 0 14px 10px; max-height: 320px; overflow-y: auto; }
+.lnmsg { max-width: 80%; padding: 7px 11px; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lnmsg.me { align-self: flex-end; background: var(--panel-2); }
+.lnmsg.claude { align-self: flex-start; border: 1px solid var(--line); }
+.lnmsg.wait { color: var(--muted); }
+.lnsay { display: flex; gap: 8px; padding: 10px 14px 14px; border-top: 1px solid var(--line); }
+.lnsay input { flex: 1; }
 .lnempty { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; max-width: 560px; }
 
 /* ---------- Plugins (SPEC 43) ---------- */

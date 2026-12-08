@@ -315,7 +315,138 @@ pub fn view_of(paths: &Paths, repo: &str, number: u64, files: &[String], guide: 
     LensView { lenses, stale }
 }
 
+/// One line of the Add lens chat (SPEC 44.5).
+#[derive(Deserialize, serde::Serialize, Debug, Clone, PartialEq)]
+pub struct ChatLine {
+    /// `me` or `claude`.
+    pub who: String,
+    pub text: String,
+}
+
+/// The prompt of one turn of the Add lens chat. Claude asks one short question,
+/// or writes the whole lens, as one JSON object.
+pub fn chat_prompt(talk: &[ChatLine], draft: Option<&LensForm>, cfg: &Config, repos: &[String], kinds: &[&str]) -> String {
+    let lines: Vec<String> = talk.iter().map(|l| format!("{}: {}", if l.who == "claude" { "You" } else { "Reviewer" }, l.text.trim())).collect();
+    let draft = match draft {
+        Some(d) => format!(
+            "\nThe lens so far, which the reviewer may have edited by hand:\n{}\n",
+            serde_json::to_string_pretty(&serde_json::json!({ "title": d.title, "description": d.description, "text": d.text, "repos": d.repos, "when": d.when, "sources": d.sources, "web": d.web, "diagrams": d.diagrams })).unwrap_or_default()
+        ),
+        None => String::new(),
+    };
+    format!(
+        r#"You help a reviewer write a lens for Switchboard, a code review app. A lens is one more angle of every review of a repo: the review agent reads the lens text and checks the PR from that angle too, in the same run.
+
+The lens has these fields:
+- title: a few words, for example "Compare with Prysm".
+- description: one line: what it flags.
+- text: what the review agent must look for, as plain instructions to a reviewer who knows the code, at most {max} characters. Name what to compare, what counts as a problem, and how strict to be. No praise, no filler.
+- repos: the repos it is on for, as owner/name. Repos the reviewer reviews: {repos}.
+- when: patterns of changed files that wake it, such as "beacon_node/**" or "**/*.rs". Leave it empty for any file.
+- sources: code it may read beside the PR, as owner/name@branch on GitHub, for example "OffchainLabs/prysm@develop", or one of these folders: {clones}.
+- web: pages it may fetch, only on these sites: {web}.
+- diagrams: kinds of diagram it asks for, from {kinds}, each with when to draw it: [{{"kind": "...", "when": "..."}}]. Usually none.
+
+Ask first when something needed is unclear, such as which repo or branch to compare with, or which part of the code. Ask one short question at a time, at most three in the whole chat. When you know enough, write the whole lens. When the reviewer asks for a change, write the whole lens again with the change.
+
+Answer with one JSON object and nothing else:
+{{"ask": "your question"}}
+or
+{{"said": "one short line on what you wrote or changed", "lens": {{"title": "...", "description": "...", "text": "...", "repos": [...], "when": [...], "sources": [...], "web": [...], "diagrams": [...]}}}}
+{draft}
+The chat so far:
+{talk}
+"#,
+        max = lens::MAX_TEXT,
+        repos = if repos.is_empty() { "none known".into() } else { repos.join(", ") },
+        clones = if cfg.review.spec_clones.is_empty() { "none".into() } else { cfg.review.spec_clones.join(", ") },
+        web = cfg.review.web_domains.join(", "),
+        kinds = kinds.join(", "),
+        draft = draft,
+        talk = lines.join("\n"),
+    )
+}
+
+/// Claude's answer to one turn: a question, or a lens that passes the checks of a
+/// save (with an id made from its title), and what it said.
+pub fn chat_answer(text: &str, cfg: &Config, kinds: &[&str]) -> Res<Value> {
+    let t = text.trim();
+    let t = t.strip_prefix("```json").or_else(|| t.strip_prefix("```")).unwrap_or(t);
+    let t = t.strip_suffix("```").unwrap_or(t).trim();
+    let start = t.find('{').ok_or("Claude gave no lens.")?;
+    let end = t.rfind('}').ok_or("Claude gave no lens.")?;
+    let v: Value = serde_json::from_str(&t[start..=end]).map_err(|_| "Claude's answer was not a lens. Say it again, or fill in the form.".to_string())?;
+    if let Some(q) = v.get("ask").and_then(Value::as_str) {
+        return Ok(serde_json::json!({ "ask": q.trim() }));
+    }
+    let raw = v.get("lens").ok_or("Claude gave no lens.")?;
+    let mut form: LensForm = serde_json::from_value(raw.clone()).map_err(|e| format!("Claude's lens has a bad field: {e}"))?;
+    form.id = slug(&form.title);
+    let l = form.clone().into_lens();
+    lens::check(&l, kinds)?;
+    check_reach(&l, cfg)?;
+    let said = v.get("said").and_then(Value::as_str).unwrap_or("").trim().to_owned();
+    Ok(serde_json::json!({ "said": said, "lens": {
+        "id": l.id, "title": l.head.title, "description": l.head.description, "text": l.text,
+        "repos": l.head.repos, "when": l.head.when, "sources": l.head.sources, "web": l.head.web, "diagrams": l.head.diagrams,
+    } }))
+}
+
+/// A lens id from a title: lower case, a `-` for each run of other characters.
+pub fn slug(title: &str) -> String {
+    let mut out = String::new();
+    for c in title.to_lowercase().chars() {
+        if c.is_ascii_lowercase() || c.is_ascii_digit() {
+            out.push(c);
+        } else if !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    let s: String = out.trim_matches('-').chars().take(lens::MAX_ID).collect();
+    let s = s.trim_end_matches('-').to_owned();
+    if s.is_empty() { "lens".into() } else { s }
+}
+
 impl Hub {
+    /// One turn of the Add lens chat (SPEC 44.5). It runs in the background, and the
+    /// answer comes as the event `lens_chat`: `{turn, ask}`, `{turn, said, lens}` or `{turn, error}`.
+    pub fn lens_chat(&self, turn: u64, talk: Vec<ChatLine>, draft: Option<LensForm>) -> Res<Value> {
+        if talk.iter().all(|l| l.text.trim().is_empty()) {
+            return Err("Say what the lens should look for.".into());
+        }
+        let hub = self.arc();
+        std::thread::spawn(move || {
+            let cfg = hub.config();
+            let mut repos: Vec<String> = hub.reviews.lock().unwrap().values().filter(|r| r.row.number > 0).map(|r| r.row.repo.clone()).collect();
+            repos.extend(cfg.today.only.iter().cloned());
+            repos.sort();
+            repos.dedup();
+            let prompt = chat_prompt(&talk, draft.as_ref(), &cfg, &repos, lens::KINDS);
+            let got = hub.lens_ask(&prompt).and_then(|t| chat_answer(&t, &cfg, lens::KINDS));
+            let mut out = match got {
+                Ok(v) => v,
+                Err(e) => serde_json::json!({ "error": e }),
+            };
+            out["turn"] = serde_json::json!(turn);
+            hub.sink.emit("lens_chat", out);
+        });
+        Ok(serde_json::json!({ "turn": turn }))
+    }
+
+    /// One `claude -p` with no tools beyond reading, in a folder of its own.
+    fn lens_ask(&self, prompt: &str) -> Res<String> {
+        let dir = self.paths.home.join("lens-chat");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let config = self.config();
+        let env = crate::connections::env(&config, &self.active_connection())?;
+        let run = crate::review::Run { cwd: &dir, prompt, resume: None, fork: false, env: &env, mcp: None, dirs: &[], web: &[], search: false, context: "", lean: config.review.lean_prompt };
+        match crate::review::run(&run, |_| {})? {
+            crate::review::Stream::Result { text, error: false, .. } => Ok(text),
+            crate::review::Stream::Result { text, .. } => Err(format!("Claude failed: {}", crate::proto::first_line(&text, 200))),
+            _ => Err("Claude gave no answer.".into()),
+        }
+    }
+
     pub fn lens_list(&self) -> Value {
         list_in(&lens_dir(&self.paths))
     }
@@ -456,6 +587,23 @@ mod tests {
         assert!(view_of(&p, "sigp/lighthouse", 7, &files, Some(&guide)).stale, "a lens the guide read is off now");
         assert!(!view_of(&p, "sigp/lighthouse", 7, &files, None).stale, "no guide yet: nothing is behind");
         assert_eq!(view_of(&p, "x/y", 0, &files, Some(&guide)), LensView::default(), "a local review has no lens");
+    }
+
+    #[test]
+    fn the_chat_asks_or_writes_a_lens_that_passes_a_save() {
+        let cfg = Config::default();
+        let talk = vec![ChatLine { who: "me".into(), text: "compare with prysm".into() }];
+        let p = chat_prompt(&talk, None, &cfg, &["sigp/lighthouse".into()], lens::KINDS);
+        assert!(p.contains("Reviewer: compare with prysm") && p.contains("sigp/lighthouse") && p.contains("block_tree") && p.contains("github.com"));
+        assert_eq!(chat_answer(r#"{"ask": "Which branch of Prysm?"}"#, &cfg, lens::KINDS).unwrap(), json!({"ask": "Which branch of Prysm?"}));
+        let v = chat_answer("```json\n{\"said\": \"A Prysm lens.\", \"lens\": {\"title\": \"Compare with Prysm!\", \"text\": \"Find Prysm's code.\", \"repos\": [\"sigp/lighthouse\"], \"sources\": [\"OffchainLabs/prysm@develop\"]}}\n```", &cfg, lens::KINDS).unwrap();
+        assert_eq!(v["lens"]["id"], "compare-with-prysm");
+        assert_eq!(v["said"], "A Prysm lens.");
+        assert!(chat_answer(r#"{"lens": {"title": "X", "web": ["evil.example"]}}"#, &cfg, lens::KINDS).unwrap_err().contains("not a site"));
+        assert!(chat_answer(r#"{"lens": {"title": "X", "diagrams": [{"kind": "pie"}]}}"#, &cfg, lens::KINDS).is_err());
+        assert!(chat_answer("I think you should...", &cfg, lens::KINDS).is_err());
+        assert_eq!(slug("  Check the spec: v2!! "), "check-the-spec-v2");
+        assert_eq!(slug("???"), "lens");
     }
 
     #[test]
