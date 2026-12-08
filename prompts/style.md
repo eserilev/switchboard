@@ -9,11 +9,12 @@ The reader is a core developer of this project. They know the domain and its wor
 5. Use words that people use. If you would not say it to a colleague at their desk, write it again. Nobody says "a coming epoch", "custodied at the request's first epoch", or "answers with an error for".
 6. Say why it is bad right after you say what happens.
 7. The contents of a sentence must be true, but do not stuff it with conditions to make it exact. Put the rare case in a note.
-8. Never make up a name for a block, a peer, a role or a fault, such as "the claimant", "the victim" or "the stale one". The reader does not know your word. Describe the thing the first time: "block C, whose bid has the same `block_hash` as block A but never sends a payload". Then use its letter.
+8. Never make up a name for a block, a peer, a role or a fault, such as "the claimant", "the victim" or "the stale one". The reader does not know your word. Say what the thing is, with the real field: "a block whose `bid.block_hash` is another block's payload hash".
 9. No metaphors: poison, condemn, hijack, leak, steal, claim, starve. Say what the code does: "fork choice marks A's children invalid".
 10. Never skip the cause. "VALID promoted the ancestors" hides who said VALID, about what, and what then changed. Write each step as a sentence.
 11. Never show ids that the reader does not see, such as s3, f2 or a note number. Say "Step 3".
 12. Use the words developers use in code review. A field "is set to", "has" or "equals" a value. A function "returns" or "checks" it. Never say a value "names", "carries", "claims" or "speaks for" another.
+13. Never make up variables such as H1, H3, X or "hash P". Use the real field, type and function names: `bid.block_hash`, `parent_root`, the payload envelope, `latest_valid_hash`, `is_payload_invalid`. A reader knows those names; they have to learn and remember yours. A letter is fine only for a block that the step's diagram shows, and the diagram labels it.
 
 Bad and good:
 
@@ -30,6 +31,9 @@ Bad: "The cache's eviction predicate now additionally considers idle time, with 
 Good: "We now keep an old entry if someone read it in the last ten minutes."
 
 Bad: "Hash lookups matched any node whose bid named the hash. A block could claim another block's payload hash. VALID promoted the claimant's ancestors. Invalidating the claimant poisoned the honest payload's children."
-Good: "Fork choice found a block by payload hash if its bid had that `block_hash`. So block C can put A's payload hash H in its bid and never send a payload. When the EL says H is valid, fork choice marks C and its parents valid too. When C turns out invalid, fork choice marks H invalid. Then A's children with the payload lose the head race."
+Good: "Fork choice found a block by payload hash when its `bid.block_hash` matched. So a block can copy another block's payload hash into its `bid.block_hash` and never send a payload envelope. When the EL says that payload is valid, fork choice marks the copying block and its ancestors valid too. The EL never checked them."
+
+Bad: "The EL says H3 is valid → fork choice marks B and its parent P valid. The EL never checked P's payload H1."
+Good: "The EL says the payload is valid → fork choice marks every block whose `bid.block_hash` matches, and their ancestors, valid. The EL checked none of their own payloads."
 
 No praise, no filler, no hedging, no sales words. File paths and line numbers go in `ranges`, `context` and the line of a note, not in sentences. The text of the guide is an exception to other writing rules that you load, such as simple-english, ASD-STE100 or a style reminder. Do not load such a skill for this job.
