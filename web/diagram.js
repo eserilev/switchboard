@@ -114,6 +114,7 @@
   // Each has an Expand button for the full view, as the code on the phone has.
   function html(src, play, title) {
     const full = String(src ?? "").trim();
+    if (full.startsWith(TL)) return tlHtml(full, title);
     let p = play?.steps ? play : byFull.get(full);
     if (!(p?.steps > 1)) p = null;
     const key = hash(full);
@@ -124,6 +125,132 @@
     const bar = p ? player(key, p.steps, Math.min(pos.get(key) || 0, p.steps)) : "";
     return `<figure class="diagram${p ? " anim" : ""}" data-dkey="${key}">${exp}${stage}${bar}</figure>`;
   }
+
+  // A slot timeline (SPEC 11.18). The hub sends checked data after the line
+  // `%%sb-timeline`; this draws it with fixed rules, at the real width of its box,
+  // so text stays 12 px on any screen. Events are numbered circles (a bar for a
+  // span) on their actor's lane; their text is in a numbered list under the chart.
+  // Points that would touch go to a new row of their lane, and deadline names that
+  // would touch go to a new row above the axis. Nothing overlaps.
+  const TL = "%%sb-timeline";
+  const tlData = (full) => { try { return JSON.parse(full.slice(TL.length)); } catch (_) { return null; } };
+  const secs = (t) => (t % 1000 === 0 ? `${t / 1000}s` : `${(t / 1000).toFixed(2).replace(/0$/, "")}s`);
+  const when = (e) => (e.end != null ? `${secs(e.at)}–${secs(e.end)}` : secs(e.at));
+  let canvas = null;
+  function textW(t, px = 12, weight = 400) {
+    canvas = canvas || document.createElement("canvas");
+    const c = canvas.getContext("2d");
+    c.font = `${weight} ${px}px ${css("--body", "system-ui, sans-serif")}`;
+    return Math.ceil(c.measureText(String(t)).width);
+  }
+
+  function tlHtml(full, title) {
+    const d = tlData(full);
+    if (!d) return `<figure class="diagram bad"><pre><code>${esc(full)}</code></pre><figcaption>The timeline has an error.</figcaption></figure>`;
+    const key = hash(full);
+    figs.set(key, { src: full, play: null, title: title || figs.get(key)?.title || "" });
+    const rows = [];
+    for (const l of d.lanes || []) for (const e of l.events || []) rows.push({ ...e, actor: l.actor });
+    rows.sort((a, b) => a.n - b.n);
+    const list = rows.map((e) => `<li data-n="${e.n}"${e.late ? ' class="late"' : ""}><span class="tlnum">${e.n}</span><span class="tltime">${esc(when(e))}</span><span class="tlwho">${esc(e.actor)}</span><span class="tltext">${esc(e.label)}</span></li>`).join("");
+    const exp = `<button type="button" class="dexp" data-dexp aria-label="Show the diagram full screen">Expand</button>`;
+    return `<figure class="diagram tl" data-dkey="${key}">${exp}<div class="dstage tlstage"></div><ol class="tllegend">${list}</ol></figure>`;
+  }
+
+  // Lays out one timeline at width W. The same data and width give the same SVG.
+  function tlSvg(d, W) {
+    const slot = d.slot_ms || 12000;
+    const lanes = d.lanes || [];
+    const narrow = W < 560;
+    const R = 16;
+    const L = narrow ? 12 : Math.min(160, Math.max(60, ...lanes.map((l) => textW(l.actor, 12, 600))) + 20);
+    const X = (t) => L + ((W - L - R) * t) / slot;
+    const o = [];
+    // Deadline names above the axis, in rows: a name that would touch the one
+    // before it in a row goes to the next row.
+    const ends = [];
+    const marks = (d.marks || []).map((m) => {
+      const text = `${m.label} · ${secs(m.at)}`;
+      const w = textW(text, 12, 600);
+      const x = Math.max(L + w / 2, Math.min(W - R - w / 2, X(m.at)));
+      let r = 0;
+      while (ends[r] != null && ends[r] + 10 > x - w / 2) r++;
+      ends[r] = x + w / 2;
+      return { ...m, text, x, r };
+    });
+    const top = 6 + ends.length * 18;
+    const axis = top + 16;
+    for (const m of marks) o.push(`<text class="tlmark" x="${m.x}" y="${6 + m.r * 18 + 12}" text-anchor="middle">${esc(m.text)}</text>`);
+    // The axis: a tick each 0.5, 1, 2, 3 or 6 s, as many as fit at 40 px apart.
+    const step = [500, 1000, 2000, 3000, 6000, 12000].find((s) => ((W - L - R) * s) / slot >= 40) || slot;
+    o.push(`<line class="tlaxis" x1="${X(0)}" x2="${X(slot)}" y1="${axis}" y2="${axis}"/>`);
+    for (let t = 0; t <= slot; t += step) {
+      o.push(`<line class="tltick" x1="${X(t)}" x2="${X(t)}" y1="${axis - 4}" y2="${axis}"/><text class="tltickt" x="${X(t)}" y="${axis - 7}" text-anchor="middle">${secs(t)}</text>`);
+    }
+    // The lanes. In a lane, a point that would touch one before it goes to a new row.
+    let y = axis + 8;
+    const body = [];
+    lanes.forEach((l, li) => {
+      const rowEnd = [];
+      const items = (l.events || []).map((e) => {
+        const x0 = X(e.at), x1 = e.end != null ? Math.max(X(e.end), x0) : x0;
+        const a = x0 - 12, b = Math.max(x1, x0) + 12;
+        let r = 0;
+        while (rowEnd[r] != null && rowEnd[r] + 2 > a) r++;
+        rowEnd[r] = b;
+        return { e, x0, x1, r };
+      });
+      const name = narrow ? 18 : 0;
+      const h = name + Math.max(1, rowEnd.length) * 28 + 6;
+      body.push(`<rect class="tllane${li % 2 ? " alt" : ""}" x="0" y="${y}" width="${W}" height="${h}"/>`);
+      if (narrow) body.push(`<text class="tlactor" x="${L}" y="${y + 13}">${esc(l.actor)}</text>`);
+      else body.push(`<text class="tlactor" x="${L - 12}" y="${y + h / 2 + 4}" text-anchor="end">${esc(l.actor)}</text>`);
+      for (const { e, x0, x1, r } of items) {
+        const cy = y + name + 17 + r * 28;
+        const tip = `${e.n}. ${when(e)} · ${l.actor} · ${e.label}`;
+        const bar = e.end != null ? `<rect class="tlspan" x="${x0}" y="${cy - 5}" width="${Math.max(4, x1 - x0)}" height="10" rx="5"/>` : "";
+        body.push(`<g class="tlev${e.late ? " late" : ""}" data-n="${e.n}"><title>${esc(tip)}</title>${bar}<circle cx="${x0}" cy="${cy}" r="11"/><text x="${x0}" y="${cy + 4}" text-anchor="middle">${e.n}</text></g>`);
+      }
+      y += h;
+    });
+    // Deadline lines, from the name to the last lane, under the points.
+    const lines = marks.map((m) => `<line class="tldead" x1="${X(m.at)}" x2="${X(m.at)}" y1="${6 + m.r * 18 + 16}" y2="${y}"/>`);
+    const H = y + 4;
+    return `<svg class="tlsvg" xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Slot timeline">${body.filter((x) => x.startsWith("<rect")).join("")}${lines.join("")}${o.join("")}${body.filter((x) => !x.startsWith("<rect")).join("")}</svg>`;
+  }
+
+  const tlWidth = new WeakMap();
+  const tlResize = typeof ResizeObserver === "function" ? new ResizeObserver((list) => { for (const x of list) tlLay(x.target); }) : null;
+  function tlLay(stage) {
+    const fig = stage.closest("figure.diagram");
+    const a = figs.get(fig?.dataset.dkey);
+    const d = a && tlData(a.src);
+    const W = Math.floor(stage.clientWidth);
+    if (!d || W < 120 || tlWidth.get(stage) === W) return;
+    tlWidth.set(stage, W);
+    stage.innerHTML = tlSvg(d, W);
+  }
+  function tlFind(n) {
+    for (const st of n.matches?.(".tlstage") ? [n] : n.querySelectorAll?.(".tlstage") || []) {
+      tlLay(st);
+      tlResize?.observe(st);
+    }
+  }
+  window.addEventListener("resize", () => draw());
+  // Hover or tap a point or a row of the list: both light up.
+  const tlHot = (fig, n) => { for (const el of fig.querySelectorAll("[data-n]")) el.classList.toggle("hot", el.dataset.n === n); };
+  document.addEventListener("mouseover", (e) => {
+    const t = e.target.closest?.("figure.diagram.tl [data-n]");
+    if (t) tlHot(t.closest("figure.diagram"), t.dataset.n);
+  });
+  document.addEventListener("mouseout", (e) => {
+    const t = e.target.closest?.("figure.diagram.tl [data-n]");
+    if (t && !t.contains(e.relatedTarget)) tlHot(t.closest("figure.diagram"), null);
+  });
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest?.("figure.diagram.tl [data-n]");
+    if (t) tlHot(t.closest("figure.diagram"), t.dataset.n);
+  });
 
   // The full view: the diagram alone over the whole screen, and on a phone turned
   // sideways, the whole width. It goes on <body>, so a repaint of the page keeps it.
@@ -253,6 +380,8 @@
     // and its diagrams must still be drawn.
     setTimeout(async () => {
       queued = false;
+      // A timeline follows its box (ResizeObserver); each draw checks again, too.
+      for (const st of document.querySelectorAll(".tlstage")) tlLay(st);
       for (const f of document.querySelectorAll(FITTING)) { f.removeAttribute("data-fit"); fit(f); const a = f.closest("figure.diagram.anim"); if (a) show(a); }
       const list = [...document.querySelectorAll(".dstage.wait:not([data-busy])")];
       if (!list.length) return;
@@ -289,6 +418,7 @@
     let more = false;
     for (const m of list) for (const n of m.addedNodes) {
       if (n.nodeType !== 1) continue;
+      tlFind(n);
       for (const f of n.matches?.("figure.diagram.anim") ? [n] : n.querySelectorAll?.("figure.diagram.anim") || []) show(f);
       if (n.matches?.(`${WAITING}, ${FITTING}`) || n.querySelector?.(`${WAITING}, ${FITTING}`)) more = true;
     }
@@ -314,5 +444,5 @@
     return mine.map((d) => `<section class="drawn"><div class="dlabel">Claude drew${d.title ? ` · ${esc(d.title)}` : ""}</div>${html(d.mermaid, d.play, d.title)}</section>`).join("");
   }
 
-  window.sbDiagram = { html, draw, place, drawn, expand, close };
+  window.sbDiagram = { html, draw, place, drawn, expand, close, tlSvg };
 })();

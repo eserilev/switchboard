@@ -683,6 +683,38 @@ figure.diagram svg rect.vert { stroke: none !important; fill: var(--accent) !imp
 figure.diagram svg text.vertText { display: none; }
 /* Mermaid's own rules start with the SVG's id; ":is(#none)" gives this rule an id's weight too. */
 figure.diagram svg text:is(.activeText0, .activeText1, #sb-none) { fill: var(--accent) !important; font-style: normal; }
+/* A slot timeline (diagram.js tlSvg): numbered points on lanes, their text in a list. */
+figure.diagram.tl { text-align: left; }
+figure.diagram .tlstage { overflow: hidden; min-height: 40px; }
+.tlsvg { display: block; font: 12px var(--body); }
+.tlsvg .tllane { fill: rgba(255, 255, 255, .025); }
+.tlsvg .tllane.alt { fill: transparent; }
+.tlsvg .tlactor { fill: var(--fg); font-weight: 600; }
+.tlsvg .tlaxis { stroke: var(--muted); }
+.tlsvg .tltick { stroke: var(--muted); }
+.tlsvg .tltickt { fill: var(--muted); font-size: 11px; }
+.tlsvg .tlmark { fill: var(--accent); font-weight: 600; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
+.tlsvg .tldead { stroke: var(--accent); stroke-dasharray: 4 3; opacity: .7; }
+.tlsvg .tlev { cursor: pointer; }
+.tlsvg .tlev circle { fill: #4a5a75; stroke: #8b95a6; stroke-width: 1.5; }
+.tlsvg .tlev text { fill: #fff; font-weight: 700; font-size: 11px; pointer-events: none; }
+.tlsvg .tlev .tlspan { fill: #4a5a75; opacity: .8; }
+.tlsvg .tlev.late circle, .tlsvg .tlev.late .tlspan { fill: #e5928a; stroke: #e5928a; }
+.tlsvg .tlev.late text { fill: #1a1f28; }
+.tlsvg .tlev.hot circle { stroke: var(--accent); stroke-width: 3; }
+.tllegend { list-style: none; margin: 10px 0 0; padding: 8px 0 0; border-top: 1px solid var(--line); display: grid; gap: 2px; font: 13px/1.4 var(--body); color: var(--fg); }
+.tllegend li { display: grid; grid-template-columns: 22px 78px minmax(0, 120px) 1fr; gap: 8px; align-items: baseline; padding: 3px 6px; border-radius: 6px; cursor: pointer; }
+.tllegend li.hot { background: rgba(217, 181, 108, .14); }
+.tllegend .tlnum { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: #4a5a75; color: #fff; font-weight: 700; font-size: 11px; }
+.tllegend li.late .tlnum { background: #e5928a; color: #1a1f28; }
+.tllegend li.late .tltext { color: #e5928a; }
+.tllegend .tltime { color: var(--muted); font-variant-numeric: tabular-nums; }
+.tllegend .tlwho { color: var(--muted); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A phone: the actor goes on the line under the number and the time. */
+@media (max-width: 560px) {
+  .tllegend li { grid-template-columns: 22px auto 1fr; }
+  .tllegend .tltext { grid-column: 2 / -1; }
+}
 section.drawn { margin: 12px 0; }
 section.drawn .dlabel { font: 600 12px/1.4 var(--body); color: var(--claude-fg); margin-bottom: 2px; }
 /* The phone: its own Claude colour, and buttons big enough for a thumb. */

@@ -357,6 +357,17 @@
   check("Expand on the phone shows the diagram over the whole screen", !!$(".dfull") && getComputedStyle($(".dfull")).display === "flex" && $(".dfull").getBoundingClientRect().width === innerWidth, $(".dfull")?.outerHTML.slice(0, 200));
   $(".dfull [data-dclose]")?.click();
   check("✕ closes it", !$(".dfull"));
+  {
+    const box = document.createElement("div");
+    box.className = "m-what";
+    $(".m-what")?.after(box);
+    box.innerHTML = window.sbDiagram.html("%%sb-timeline\n" + JSON.stringify({ slot_ms: 12000, marks: [{ at: 3000, label: "attestation deadline" }, { at: 9000, label: "PTC deadline" }, { at: 9100, label: "another deadline right after" }], lanes: [{ actor: "Proposer prep", events: [{ n: 1, at: 9000, label: "first", late: false }, { n: 2, at: 9050, end: 9400, label: "second, <b>no html</b>", late: false }, { n: 3, at: 9100, label: "third", late: true }] }, { actor: "PTC", events: [{ n: 4, at: 9100, label: "votes", late: false }] }] }));
+    await new Promise((ok) => setTimeout(ok, 50));
+    const tl = box.querySelector("figure.diagram.tl");
+    const svg = tl?.querySelector(".tlsvg");
+    check("a slot timeline on the phone is laid out at the phone's width, with the lane names above their lanes", !!svg && +svg.getAttribute("width") <= innerWidth && [...tl.querySelectorAll(".tlactor")].every((t) => t.getAttribute("text-anchor") !== "end"), svg?.getAttribute("width"));
+    box.remove();
+  }
   check("a mermaid block in a step is a diagram between its paragraphs", [...$$(".m-what figure.diagram")].some((f) => f.textContent.includes("flowchart LR")) && [...$$(".m-what > p")].map((p) => p.textContent).join("|") === "Before: it swallowed errors.|Now: it returns them.", $(".m-what")?.innerHTML);
   location.hash = "#review/r1/2/notes";
   await wait(400);

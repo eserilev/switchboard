@@ -450,6 +450,30 @@
       check("it fits again when the box gets narrower", svg.getBoundingClientRect().width <= g.clientWidth + 1, `${svg.getBoundingClientRect().width} in ${g.clientWidth}`);
       st.remove();
     }
+    {
+      const box = document.createElement("div");
+      box.style.width = "700px";
+      box.innerHTML = window.sbDiagram.html("%%sb-timeline\n" + JSON.stringify({ slot_ms: 12000, marks: [{ at: 3000, label: "attestation deadline" }, { at: 9000, label: "PTC deadline" }, { at: 9100, label: "another deadline right after" }], lanes: [{ actor: "Proposer prep", events: [{ n: 1, at: 9000, label: "first", late: false }, { n: 2, at: 9050, end: 9400, label: "second, <b>no html</b>", late: false }, { n: 3, at: 9100, label: "third", late: true }] }, { actor: "PTC", events: [{ n: 4, at: 9100, label: "votes", late: false }] }] }));
+      document.body.appendChild(box);
+      await wait(50);
+      const tl = box.querySelector("figure.diagram.tl");
+    // Each point sits on its lane; no two points touch, and no two deadline names touch.
+    const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const none = (els) => els.every((a, i) => els.every((b, j) => i === j || !overlap(a.getBoundingClientRect(), b.getBoundingClientRect())));
+    const pts = [...tl.querySelectorAll(".tlev circle")];
+    check("a slot timeline draws one numbered point per event, with no overlaps", pts.length === 4 && none(pts), pts.map((c) => JSON.stringify(c.getBoundingClientRect())).join(" "));
+    check("its deadline names do not overlap", none([...tl.querySelectorAll(".tlmark")]));
+    check("its list has one row per event, in time order, with text as text", [...tl.querySelectorAll(".tllegend li")].map((li) => li.dataset.n).join() === "1,2,3,4" && tl.querySelector('.tllegend li[data-n="2"]').textContent.includes("<b>no html</b>") && !tl.querySelector(".tllegend b"));
+    check("a late event is red in the chart and the list", tl.querySelector('.tlev[data-n="3"]').classList.contains("late") && tl.querySelector('.tllegend li[data-n="3"]').classList.contains("late"));
+    tl.querySelector('.tlev[data-n="2"]').dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    check("a hover on a point lights up its row in the list", tl.querySelector('.tllegend li[data-n="2"]').classList.contains("hot") && !tl.querySelector('.tllegend li[data-n="1"]').classList.contains("hot"));
+    check("the timeline fits its box", tl.querySelector(".tlsvg").getBoundingClientRect().width <= tl.querySelector(".tlstage").clientWidth + 1);
+      box.style.width = "420px";
+      window.sbDiagram.draw();
+      await wait(150);
+      check("a narrower box lays it out again at its width", tl.querySelector(".tlsvg").getAttribute("width") <= 420 && none([...tl.querySelectorAll(".tlev circle")]), tl.querySelector(".tlsvg").getAttribute("width"));
+      box.remove();
+    }
     // Expand shows the diagram alone over the window; its player is the same player.
     $("#rguide section.drawn [data-dexp]")?.click();
     const full = $(".dfull");

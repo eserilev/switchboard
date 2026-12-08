@@ -692,58 +692,35 @@ fn slot_timeline(d: &Value, errs: &mut Vec<String>) -> String {
     if !errs.is_empty() {
         return String::new();
     }
-    // A slot is drawn the way researchers draw one: a time axis to scale, from 0 to the
-    // slot's end, a lane per actor, each event at its time (a point, or a bar from
-    // `at_ms` to `end_ms`), and each deadline as a vertical line across all lanes.
-    let secs = |t: u64| {
-        if t.is_multiple_of(1000) {
-            format!("{}s", t / 1000)
-        } else {
-            format!("{:.1}s", t as f64 / 1000.0)
-        }
-    };
-    // In a gantt task a ":" ends the name; the ratio sign looks the same.
-    let name = |t: &str| esc(t.trim()).replace(':', "\u{2236}");
-    let mut lanes: Vec<(String, Vec<usize>)> = vec![];
-    let mut order: Vec<usize> = (0..events.len()).collect();
-    order.sort_by_key(|&i| (events[i].get("at_ms").and_then(Value::as_u64).unwrap_or(0), i));
-    for &i in &order {
-        let who = s(&events[i], "actor").map(str::trim).filter(|a| !a.is_empty()).unwrap_or("Events").to_owned();
-        match lanes.iter_mut().find(|(w, _)| *w == who) {
-            Some((_, v)) => v.push(i),
-            None => lanes.push((who, vec![i])),
-        }
-    }
-    let mut o = String::from("gantt\n  dateFormat x\n  axisFormat %-Ss\n  tickInterval 1second\n  todayMarker off\n");
-    o += &format!("  section Slot\n  {} : done, t_slot, 0, {slot_ms}\n", name(&format!("slot · {}", secs(slot_ms))));
-    // A deadline is a gold point with its name in the Slot lane, and a line across all
-    // lanes (`vert`; the window hides the line's own text, which falls below the chart).
+    // Mermaid places a label beside its point and never checks for overlaps, so the
+    // window lays a slot out itself (diagram.js, SPEC 11.18). This is its input: the
+    // checked data in a fixed order, after the line `%%sb-timeline`. Mermaid reads
+    // that line as a comment, so the text is never drawn as a Mermaid diagram.
+    // Events get numbers in time order; each actor is a lane, in the order of its
+    // first event; deadlines are in time order.
     items.sort_by_key(|&(t, is_mark, i)| (t, !is_mark, i));
+    let mut lanes: Vec<(String, Vec<Value>)> = vec![];
+    let mut marks_out = vec![];
+    let mut n = 0;
     for &(t, is_mark, i) in &items {
         if is_mark {
-            let text = name(&format!("{} · {}", s(&marks[i], "label").unwrap_or(""), secs(t)));
-            o += &format!("  {text} : milestone, active, t_d{i}, {t}, {t}\n  {text} : vert, t_m{i}, {t}, {t}\n");
+            marks_out.push(json!({"at": t, "label": s(&marks[i], "label").unwrap_or("").trim()}));
+            continue;
+        }
+        let x = &events[i];
+        n += 1;
+        let who = s(x, "actor").map(str::trim).filter(|a| !a.is_empty()).unwrap_or("Events").to_owned();
+        let mut e = json!({"n": n, "at": t, "label": s(x, "label").unwrap_or("").trim(), "late": x.get("late").and_then(Value::as_bool) == Some(true)});
+        if let Some(end) = x.get("end_ms").and_then(Value::as_u64) {
+            e["end"] = json!(end);
+        }
+        match lanes.iter_mut().find(|(w, _)| *w == who) {
+            Some((_, v)) => v.push(e),
+            None => lanes.push((who, vec![e])),
         }
     }
-    for (who, list) in &lanes {
-        o += &format!("  section {}\n", name(who));
-        for &i in list {
-            let x = &events[i];
-            let at = x.get("at_ms").and_then(Value::as_u64).unwrap_or(0);
-            let end = x.get("end_ms").and_then(Value::as_u64).filter(|&e| e > at);
-            let crit = if x.get("late").and_then(Value::as_bool) == Some(true) { "crit, " } else { "" };
-            let when = match end {
-                Some(e) => format!("{}–{}", secs(at), secs(e)),
-                None => secs(at),
-            };
-            let text = name(&format!("{} · {when}", s(x, "label").unwrap_or("")));
-            match end {
-                Some(e) => o += &format!("  {text} : {crit}t_e{i}, {at}, {e}\n"),
-                None => o += &format!("  {text} : milestone, {crit}t_e{i}, {at}, {at}\n"),
-            }
-        }
-    }
-    o
+    let lanes: Vec<Value> = lanes.into_iter().map(|(actor, events)| json!({"actor": actor, "events": events})).collect();
+    format!("%%sb-timeline\n{}", json!({"slot_ms": slot_ms, "marks": marks_out, "lanes": lanes}))
 }
 
 /// One example of each kind, for the prompt and the tests.
@@ -935,24 +912,27 @@ mod tests {
     }
 
     #[test]
-    fn slot_timeline_is_a_time_axis_with_a_lane_per_actor() {
+    fn slot_timeline_is_data_for_the_window_in_a_fixed_order() {
         let m = render(&examples()[4]).unwrap();
-        let lines: Vec<&str> = m.lines().map(str::trim).collect();
-        assert_eq!(lines, [
-            "gantt", "dateFormat x", "axisFormat %-Ss", "tickInterval 1second", "todayMarker off",
-            "section Slot", "slot · 12s : done, t_slot, 0, 12000",
-            "attestation deadline · 3s : milestone, active, t_d0, 3000, 3000",
-            "attestation deadline · 3s : vert, t_m0, 3000, 3000",
-            "PTC deadline · 9s : milestone, active, t_d1, 9000, 9000",
-            "PTC deadline · 9s : vert, t_m1, 9000, 9000",
-            "section Proposer", "block B arrives · 0.4s : milestone, t_e0, 400, 400",
-            "section Builder", "builds the payload · 1s–2.5s : t_e1, 1000, 2500",
-            "envelope arrives · 9.4s : milestone, crit, t_e2, 9400, 9400",
-        ]);
-        // A ":" in a label would end the task's name.
-        let d = json!({"kind": "slot_timeline", "events": [{"at_ms": 0, "actor": "PTC: votes", "label": "a: b"}]});
-        let m = render(&d).unwrap();
-        assert!(m.contains("section PTC\u{2236} votes") && m.contains("a\u{2236} b · 0s"), "{m}");
+        let (head, body) = m.split_once('\n').unwrap();
+        assert_eq!(head, "%%sb-timeline");
+        let v: Value = serde_json::from_str(body).unwrap();
+        assert_eq!(v, json!({"slot_ms": 12000,
+            "marks": [{"at": 3000, "label": "attestation deadline"}, {"at": 9000, "label": "PTC deadline"}],
+            "lanes": [
+                {"actor": "Proposer", "events": [{"n": 1, "at": 400, "label": "block B arrives", "late": false}]},
+                {"actor": "Builder", "events": [{"n": 2, "at": 1000, "end": 2500, "label": "builds the payload", "late": false}, {"n": 3, "at": 9400, "label": "envelope arrives", "late": true}]},
+            ]}));
+        // The same data always gives the same text.
+        assert_eq!(render(&examples()[4]).unwrap(), m);
+        // Numbers follow time, also across lanes and against the input order.
+        let d = json!({"kind": "slot_timeline", "events": [{"at_ms": 5000, "actor": "A", "label": "late one"}, {"at_ms": 1000, "actor": "B", "label": "early one"}, {"at_ms": 1000, "label": "no actor"}]});
+        let v: Value = serde_json::from_str(render(&d).unwrap().split_once('\n').unwrap().1).unwrap();
+        assert_eq!(v["lanes"], json!([
+            {"actor": "B", "events": [{"n": 1, "at": 1000, "label": "early one", "late": false}]},
+            {"actor": "Events", "events": [{"n": 2, "at": 1000, "label": "no actor", "late": false}]},
+            {"actor": "A", "events": [{"n": 3, "at": 5000, "label": "late one", "late": false}]},
+        ]));
         let d = json!({"kind": "slot_timeline", "events": [{"at_ms": 13000, "label": "x"}]});
         assert!(render(&d).unwrap_err().iter().any(|e| e.contains("from 0 to 12000")));
         let d = json!({"kind": "slot_timeline", "events": [{"at_ms": 5000, "end_ms": 4000, "label": "x"}]});
@@ -1004,6 +984,11 @@ mod tests {
             let d = json!({"kind": kind, "blocks": items, "actors": items, "steps": items, "states": items, "transitions": items,
                 "initial": pick(next(8)), "checkpoints": items, "votes": items, "links": items, "marks": items, "events": items});
             if let Ok(m) = render(&d) {
+                // A timeline is JSON on one line, which the window escapes when it draws.
+                if let Some(j) = m.strip_prefix("%%sb-timeline\n") {
+                    assert!(!j.contains('\n') && serde_json::from_str::<Value>(j).is_ok(), "{m}");
+                    continue;
+                }
                 // Every label is quoted and escaped: no raw quote inside a label.
                 for l in m.lines() {
                     assert!(!l.contains("l\""), "{l}");
