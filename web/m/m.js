@@ -98,6 +98,17 @@
       const gone = new Set(r.dismissed || []);
       return (take?.notes || []).map((n) => ({ ...n, side: n.side || "new", key: noteKey(sid, n), dismissed: gone.has(noteKey(sid, n)) }));
     };
+    // Lenses (SPEC 44): the title of a lens that ran on this guide, by its id.
+    const lensTitle = (r, id) => (r.guide?.lens_run || []).find((l) => l.id === id)?.title || (r.lenses?.lenses || []).find((l) => l.id === id)?.title || id;
+    const VERDICT = { good: "looks good", change: "needs a change", question: "has a question" };
+    function lensBlock(r, take) {
+      const picks = r.lenses?.lenses || [];
+      const answers = take?.lenses || [];
+      if (!picks.length && !answers.length) return "";
+      const chips = picks.map((l) => `<button type="button" class="m-chip" data-lens="${esc(l.id)}" aria-pressed="${l.picked ? "true" : "false"}" aria-selected="${l.picked ? "true" : "false"}" title="${l.on === null ? "The repo's default" : "You picked this"}">${esc(l.title)}</button>`).join("");
+      const said = answers.map((a) => `<div class="m-lens"><div class="t2"><b>${esc(lensTitle(r, a.id))}</b>${VERDICT[a.verdict] ? ` · ${VERDICT[a.verdict]}` : ""}</div>${a.checked ? `<div>${mdi(a.checked)}</div>` : ""}</div>`).join("");
+      return `<section class="m-lenses" aria-label="Lenses"><div class="lbl">Lenses</div>${said}${chips ? `<div class="chips">${chips}</div>` : ""}${r.lenses?.stale ? `<div class="t2 m-why">These picks differ from the lenses the guide ran with. A restart of the review uses them.</div>` : ""}</section>`;
+    }
     async function loadDiff(r, sid) {
       const k = `${r.id}|${sid}|${r.head}`;
       if (!S.diff.has(k)) {
@@ -200,6 +211,7 @@
         ? (r.status === "error" ? `<div class="m-empty"><div class="t1">The guide failed</div>${r.error ? `<div class="t2 m-why">${esc(r.error)}</div>` : ""}</div>` : `<div class="m-empty">Claude is writing the guide. This takes a few minutes.</div>`)
         : `<div class="t1" style="font-size:13px;display:flex;justify-content:space-between;margin-top:6px"><span>${ok === ss.length ? `All ${ss.length} steps reviewed` : `${ok} of ${ss.length} steps reviewed`}</span><span class="t2">${r.drafts.length ? `${r.drafts.length} draft${r.drafts.length === 1 ? "" : "s"}` : ""}</span></div>${progress(r, ok === ss.length ? -1 : at)}
           ${take ? `<section class="m-take" aria-label="Claude on the PR"><div class="lbl">Claude on the PR${verdict ? ` · ${verdict}` : ""}</div><div class="m-what">${mdi(take.summary || "")}</div><div class="chips">${counts}</div></section>` : ""}
+          ${lensBlock(r, take)}
           <div class="m-steps">${ss.map((s, i) => `<button type="button" data-step="${i}" class="${checked(r, s.id) ? "done" : ""}${i === at && ok < ss.length ? " cur" : ""}"><span class="m-n">${checked(r, s.id) ? "✓" : i + 1}</span><span>${mdi(s.title)}</span></button>`).join("")}</div>`;
       const go = r.status !== "ready" ? "" : ok === ss.length ? `<button type="button" class="m-btn gold" data-finish>Finish review</button>` : `<button type="button" class="m-btn" data-finish>Finish</button><button type="button" class="m-btn gold" data-step="${at}" style="flex:2">${at ? `Continue at step ${at + 1}` : "Start at step 1"}</button>`;
       return hubBar(`<span class="m-mono t2 m-ell">${a(esc(r.url || prUrl(r.repo, r.number)), `${esc(r.repo.split("/").pop())}#${r.number}`)}${(r.round || 1) > 1 ? ` · round ${r.round}` : ""}</span>`, "reviews")
@@ -271,7 +283,7 @@
       if (n.dismissed) return `<div class="m-note" data-note="${esc(n.key)}"><span class="t2">Dismissed${n.line ? ` · line ${n.line}` : ""}: ${esc(n.text.length > 70 ? n.text.slice(0, 67) + "…" : n.text)}</span><div class="acts"><button type="button" class="m-btn sm" data-undismiss>Undo</button></div></div>`;
       const added = S.open.has(`added|${n.key}`);
       return `<div class="swipe" data-swipe="note" data-key="${esc(n.key)}"><div class="under"><span class="r">Add as comment</span><span class="l">Dismiss</span></div>
-        <div class="m-note card"><div style="display:flex;gap:8px;align-items:center"><span class="sev sev-${esc(n.severity)}">${esc(n.severity)}</span>${n.file ? `<span class="m-mono t2">${esc(n.file.split("/").pop())}${n.line ? `:${n.line}` : ""}</span>` : ""}${added ? `<span class="tag">✓ added</span>` : ""}</div>
+        <div class="m-note card"><div style="display:flex;gap:8px;align-items:center"><span class="sev sev-${esc(n.severity)}">${esc(n.severity)}</span>${n.file ? `<span class="m-mono t2">${esc(n.file.split("/").pop())}${n.line ? `:${n.line}` : ""}</span>` : ""}${n.lens ? `<span class="m-lenstag">${esc(lensTitle(r, n.lens))}</span>` : ""}${added ? `<span class="tag">✓ added</span>` : ""}</div>
         <div>${mdi(n.text)}</div><div class="acts">${n.line && !added ? `<button type="button" class="m-btn sm" data-addnote>Add as comment</button>` : ""}<button type="button" class="m-btn sm" data-asknote>Ask</button><button type="button" class="m-btn sm" data-fixnote>Fix it</button><button type="button" class="m-btn sm" data-dismiss>Dismiss</button></div></div></div>`;
     }
     const lineText = (d, sel) => {
@@ -737,6 +749,12 @@
       if (d.startrev) { S.sheet = null; call("review_open", { url: d.startrev, round_of: null }).then((id) => loadReviews().then(() => { S.view = { kind: "ov", id }; S.tab = "reviews"; draw(); })).catch(fail); return; }
       if (d.step !== undefined && r) { S.view = { kind: "step", id: r.id, i: +d.step }; S.sel = null; seen(r, +d.step); draw(); root.querySelector(".body")?.scrollTo(0, 0); return; }
       if (d.finish !== undefined && r) return finishSheet(r);
+      if (d.lens && r) {
+        // A pick only records the choice; the take shows it is behind until a restart.
+        const l = (r.lenses?.lenses || []).find((x) => x.id === d.lens);
+        call("lens_pick", { repo: r.repo, number: r.number, id: d.lens, on: !l?.picked }).then(() => loadReviews()).then(draw).catch(fail);
+        return;
+      }
       if (d.event && S.sheet?.kind === "finish") { S.sheet.event = d.event; draw(); return; }
       if (d.send !== undefined && S.sheet?.send) return S.sheet.send();
       if (d.agent) { S.view = { kind: "agent", id: d.agent }; S.tab = "agents"; S.chat.delete(d.agent); draw(); return; }

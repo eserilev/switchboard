@@ -17,14 +17,15 @@
     { kind: "+", old: null, new: 8, text: "    .collect()" },
     ...Array.from({ length: 4 }, (_, k) => ({ kind: " ", old: k + 8, new: k + 9, text: `let b${k} = ${k};` })),
   ];
-  const note = { severity: "must", text: "The LevelDB path still maps a read error to an empty list.", file: "src/a.rs", side: "new", line: 7 };
+  const note = { severity: "must", text: "The LevelDB path still maps a read error to an empty list.", file: "src/a.rs", side: "new", line: 7, lens: "redb" };
   let R = {
     id: "r1", kind: "pr", repo: "sigp/lighthouse", number: 10566, title: "Fix redb backend bugs", head: "abc", round: 1, status: "ready",
-    guide: { take: { verdict: "change", summary: "compact() can fail.", notes: [] }, steps: [
+    guide: { lens_run: [{ id: "redb", title: "Redb rules", version: 2, sources: [] }], take: { verdict: "change", summary: "compact() can fail.", notes: [], lenses: [{ id: "redb", verdict: "change", checked: "Every write goes through one transaction." }] }, steps: [
       { id: "s1", title: "The story", what: "**Before:** it swallowed errors.\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n**Now:** it returns them.", mermaid: "flowchart RL\n  b_B --> b_A" },
       { id: "s2", title: "Data column index: keep errors", what: "It returns the error now.", check: ["Do we want to log it too?"], take: { verdict: "change", notes: [note] }, ranges: [] },
     ] },
     steps: [{ id: "s1", checked: true, stale: false }], dismissed: [], drafts: [], threads: [], summary: "",
+    lenses: { lenses: [{ id: "redb", title: "Redb rules", version: 2, picked: true, on: null }, { id: "prysm", title: "Compare with Prysm", version: 1, picked: false, on: null }], stale: false },
   };
   const prs = { repos: ["sigp/lighthouse", "ethereum-bounty/lighthouse"], prs: [
     { repo: "sigp/lighthouse", number: 10675, title: "Update to consensus-specs v1.7.0-beta.5", url: "https://github.com/sigp/lighthouse/pull/10675", author: "eserilev", draft: false, updated: Math.floor(Date.now() / 1000) - 3600, decision: "REVIEW_REQUIRED", additions: 120, deletions: 4, review: null },
@@ -54,6 +55,7 @@
     review_diff: () => ({ head: "abc", sections: [{ path: "src/a.rs", rows, ranges: [] }] }),
     review_ask: () => "t1", review_post_preview: () => ({ login: "me", token: "tok", newer: null, plan: {} }), review_post: () => "https://github.com/x",
     review_open: () => "r1",
+    lens_pick: (a) => { R.lenses.lenses.find((l) => l.id === a.id).picked = a.on; R.lenses.stale = true; return null; },
     review_work: () => ({ pane: "p9", branch: "redb-fixes", push: "me", reused: false, note: null }),
     // oldHub: a hub from before the wait, which says no while the agent works.
     pane_say: (a) => {
@@ -171,6 +173,7 @@
   check("Save draft sends one multi-line comment", c?.comment.line === 8 && c.comment.start_line === 7 && c.comment.side === "new" && c.comment.text === "Name the slot." && c.comment.line_text === "    .collect()" && !$(".sheet"));
   // Claude's notes as cards.
   check("a note shows as a card with its kind and line", $(".m-note .sev-must") && $(".m-note").textContent.includes("a.rs:7"));
+  check("a note from a lens names the lens", $(".m-note .m-lenstag")?.textContent === "Redb rules", $(".m-note")?.innerHTML);
   await swipe($('[data-swipe="note"]'), 140);
   const nc = called("review_comment").at(-1)?.[1];
   check("swipe right on a note adds it as an agent draft", nc?.comment.agent === true && nc.comment.line === 7 && nc.comment.text === note.text);
@@ -353,6 +356,10 @@
   location.hash = "#review/r1";
   await wait(60);
   check("#review/<id> opens the overview", $(".m h1")?.textContent === "Fix redb backend bugs" && !$(".top").textContent.includes("Step"));
+  check("the overview shows each lens's answer and the picks as chips", $(".m-lens")?.textContent === "Redb rules · needs a changeEvery write goes through one transaction." && [...$$(".m-lenses .m-chip")].map((c) => c.textContent + ":" + c.getAttribute("aria-pressed")).join() === "Redb rules:true,Compare with Prysm:false", $(".m-lenses")?.innerHTML);
+  await tap('[data-lens="prysm"]');
+  await wait(60);
+  check("a tap on a lens picks it for the PR, and the overview says the guide ran with other lenses", JSON.stringify(called("lens_pick").at(-1)?.[1]) === JSON.stringify({ repo: "sigp/lighthouse", number: 10566, id: "prysm", on: true }) && $('[data-lens="prysm"]').getAttribute("aria-pressed") === "true" && $(".m-lenses").textContent.includes("A restart of the review uses them"), JSON.stringify(called("lens_pick")));
   location.hash = "#review/10566/2";
   await wait(60);
   check("#review/<PR number>/<n> opens that step too", $(".top").textContent.includes("Step 2 of 2"));
