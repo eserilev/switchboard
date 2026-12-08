@@ -30,6 +30,7 @@ After a change to pairing, device sessions or their removal (`pairing.rs`, `devi
 After a change to review close or worktree cleanup (`review_close`, `clean_after`, `sweep_closed`, `fetch`, `cleanup::verdict`), run it too and keep `models/review_close.qnt` true (SPEC 26).
 After a change to the send of a review or the pending review sync (`review_post`, `send_now`, `already_sent`, `hub_sync.rs`, `post::sync_ops`, `record_posted`, `set_gh_pending`, `delete_draft`), run it too and keep `models/review_send.qnt` true (SPEC 26.2).
 After a change to the local review load (`claim_local`, `spawn_local`, `local_refresh`, `review_open_local`, `review_mark_reviewed`, `turn_snapshot`, the local part of `review_tick`, `start_local`, `sweep_snap_refs`), run it too and keep `models/local_load.qnt` true (SPEC 26.1).
+After a change to the lens life cycle (`lens.rs` save and remove, the pinned versions and source commits of a run, the stale mark of a take), run it too and keep `models/lens.qnt` true (SPEC 44.8).
 
 ## Build and test
 
