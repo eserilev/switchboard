@@ -73,6 +73,8 @@ pub struct RepoRules {
     pub tag_labels: Vec<String>,
     /// A report with no team reply after this many days is late.
     pub reply_days: u64,
+    /// A report opened fewer days ago than this is new: it goes first, and Everything shows it.
+    pub fresh_days: u64,
 }
 
 impl Default for RepoRules {
@@ -90,6 +92,7 @@ impl Default for RepoRules {
             hide_labels: vec![],
             tag_labels: vec![],
             reply_days: 2,
+            fresh_days: 3,
         }
     }
 }
@@ -364,6 +367,8 @@ pub fn parse_search(data: &Value) -> Vec<Pr> {
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[serde(rename_all = "lowercase")]
 pub enum Section {
+    /// Bug reports opened in the last few days (`fresh_days`), not yet yours (SPEC 39.13.3).
+    Fresh,
     Mine,
     /// Your PRs whose first problem is a failing check: their own section, so the
     /// CI rows do not hide the rest.
@@ -383,6 +388,7 @@ pub enum Section {
 impl Section {
     pub fn title(self) -> &'static str {
         match self {
+            Section::Fresh => "New reports",
             Section::Mine => "Your PRs",
             Section::Ci => "CI failing",
             Section::Reviews => "Reviews",
@@ -395,7 +401,8 @@ impl Section {
             Section::Changed => "What changed",
         }
     }
-    pub const ALL: [Section; 10] = [
+    pub const ALL: [Section; 11] = [
+        Section::Fresh,
         Section::Mine,
         Section::Ci,
         Section::Reviews,
@@ -409,7 +416,7 @@ impl Section {
     ];
     /// The sections that a tab counts: what waits on you.
     pub fn counts(self) -> bool {
-        matches!(self, Section::Mine | Section::Ci | Section::Reviews | Section::Assigned | Section::Triage)
+        matches!(self, Section::Fresh | Section::Mine | Section::Ci | Section::Reviews | Section::Assigned | Section::Triage)
     }
 }
 
@@ -1764,7 +1771,7 @@ mod tests {
         let mut seen = HashMap::new();
         seen.insert(("o/r".to_owned(), 40), Seen { done_at: Some(NOW - 50), done_event: Some(NOW - 100), later_until: None });
         let v = view(&all, &c, EVERYTHING, &seen, None, NOW);
-        assert!(v.sections[0].items.is_empty() && v.done.len() == 1);
+        assert!(v.sections[1].items.is_empty() && v.done.len() == 1);
         // Your own push and a bot do not bring it back.
         p.commits.push(Ev { author: "me".into(), at: NOW - 10 });
         p.comments.push(Comment { author: "github-actions[bot]".into(), at: NOW - 5, body: "x".into() });
@@ -1774,13 +1781,13 @@ mod tests {
         p.threads[0].last_at = NOW - 1;
         let all = items(&Data { open: vec![p.clone()], ..Data::default() }, &[], &ctx(&c));
         let v = view(&all, &c, EVERYTHING, &seen, None, NOW);
-        let it = &v.sections[0].items[0];
+        let it = &v.sections[1].items[0];
         assert!(it.came_back.is_some() && it.tags.contains(&"came back".to_owned()));
         // Later hides until its time, news or not.
         seen.insert(("o/r".to_owned(), 40), Seen { later_until: Some(NOW + DAY), ..Seen::default() });
         let v = view(&all, &c, EVERYTHING, &seen, None, NOW);
-        assert!(v.sections[0].items.is_empty() && v.later.len() == 1);
-        assert_eq!(view(&all, &c, EVERYTHING, &seen, None, NOW + 2 * DAY).sections[0].items.len(), 1);
+        assert!(v.sections[1].items.is_empty() && v.later.len() == 1);
+        assert_eq!(view(&all, &c, EVERYTHING, &seen, None, NOW + 2 * DAY).sections[1].items.len(), 1);
         // Don't do hides for good: years later it is still in Later, at NEVER.
         seen.insert(("o/r".to_owned(), 40), Seen { later_until: Some(NEVER), ..Seen::default() });
         let v = view(&all, &c, EVERYTHING, &seen, None, NOW + 3650 * DAY);
@@ -1806,17 +1813,17 @@ mod tests {
         let data = Data { open: vec![elsewhere, broke], closed: vec![m, old], ..Data::default() };
         let all = items(&data, &[Break { repo: "o/r".into(), number: 53, at: NOW - 10, cause: Some(9) }], &ctx(&c));
         let v = view(&all, &c, "Dev", &HashMap::new(), Some(NOW - 2 * DAY), NOW);
-        let changed: Vec<&str> = v.sections[9].items.iter().map(|i| i.line.as_str()).collect();
+        let changed: Vec<&str> = v.sections[10].items.iter().map(|i| i.line.as_str()).collect();
         assert_eq!(changed, ["#9 merged. Your #53 now conflicts.", "Your #50 merged."]);
-        assert!(v.sections[2].items.is_empty(), "a/b is not in the job");
+        assert!(v.sections[3].items.is_empty(), "a/b is not in the job");
         assert_eq!(v.jobs.iter().map(|j| (j.name.as_str(), j.count)).collect::<Vec<_>>(), [("Everything", 2), ("Dev", 1)]);
         assert!(v.since.unwrap().contains("Your #50 merged"));
         // Done on a What changed row hides only that row.
         let mut seen = HashMap::new();
         seen.insert(("o/r".to_owned(), 53 + CHANGED_KEY), Seen { done_at: Some(NOW), ..Seen::default() });
         let v = view(&all, &c, "Dev", &seen, None, NOW);
-        assert_eq!(v.sections[9].items.len(), 1);
-        assert!(v.sections[0].items.iter().any(|i| i.number == 53));
+        assert_eq!(v.sections[10].items.len(), 1);
+        assert!(v.sections[1].items.iter().any(|i| i.number == 53));
         // An unknown job is Everything.
         assert_eq!(view(&all, &c, "nope", &HashMap::new(), None, NOW).job, EVERYTHING);
     }
@@ -2012,7 +2019,7 @@ mod tests {
         let v = view(&all, &c, EVERYTHING, &HashMap::new(), None, NOW);
         let t = text(&v, true);
         assert!(t.contains("YOUR PRS (1)") && t.contains("r#60  Approved. Add it to the merge queue."), "{t}");
-        assert_eq!(v.sections[0].items[0].why, "Ranked 1st of 1 in Your PRs: approved and ready.");
+        assert_eq!(v.sections[1].items[0].why, "Ranked 1st of 1 in Your PRs: approved and ready.");
     }
 
     #[test]

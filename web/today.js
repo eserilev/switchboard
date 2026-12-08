@@ -660,7 +660,7 @@
     draw: () => { draw(); refresh(); view()?.querySelector(".tdmain")?.focus(); },
     leave: () => { if (D.v) invoke("today_looked", { job: D.v.job }).catch(() => {}); },
     // Your PRs and Reviews of the job, for the rail.
-    count: () => (D.v ? D.v.sections.filter((s) => ["mine", "ci", "reviews", "assigned", "triage"].includes(s.key)).reduce((a, s) => a + s.items.length, 0) : 0),
+    count: () => (D.v ? D.v.sections.filter((s) => ["fresh", "mine", "ci", "reviews", "assigned", "triage"].includes(s.key)).reduce((a, s) => a + s.items.length, 0) : 0),
     openForm,
     refresh,
   };

@@ -182,8 +182,14 @@ fn issue_item(i: &Issue, ctx: &Ctx, rules: &RepoRules) -> Option<Item> {
             None => {}
         }
     }
-    if sev.is_none() && !rules.severity.is_empty() {
-        reasons.push(r("no_severity", format!("New report, no severity yet. Opened {}.", ago(days(now, i.created))), 35, i.created));
+    // A report opened in the last few days goes first, whatever else it has: 90 is
+    // above any old rule with its severity bonus (45 + 40).
+    let fresh = days(now, i.created) < rules.fresh_days;
+    if fresh {
+        let what = if sev.is_none() && !rules.severity.is_empty() { ", no severity yet" } else { "" };
+        reasons.push(r("fresh", format!("New report{what}, opened {}.", ago(days(now, i.created))), 90, i.created));
+    } else if sev.is_none() && !rules.severity.is_empty() {
+        reasons.push(r("no_severity", format!("No severity yet. Opened {}.", ago(days(now, i.created))), 35, i.created));
     }
     if last_team.is_none() && days(now, i.created) >= rules.reply_days {
         reasons.push(r("no_team_reply", format!("No reply in {} days.", days(now, i.created)), 30, i.created));
@@ -203,6 +209,8 @@ fn issue_item(i: &Issue, ctx: &Ctx, rules: &RepoRules) -> Option<Item> {
 
     let section = if mine || asked.is_some() {
         Section::Assigned
+    } else if fresh {
+        Section::Fresh
     } else if i.assignees.is_empty() || sev.is_none() {
         Section::Triage
     } else if waiting.is_some() {
@@ -260,7 +268,8 @@ fn issue_item(i: &Issue, ctx: &Ctx, rules: &RepoRules) -> Option<Item> {
         claude: None,
         severity: sev.map(|(_, n)| n),
         issue: true,
-        wide: !involves(i, ctx),
+        // A new report shows in Everything too, not only in its job's tab.
+        wide: !fresh && !involves(i, ctx),
     })
 }
 
@@ -393,6 +402,22 @@ mod tests {
         assert_eq!(it.reasons[0].rule, "no_severity");
         assert!(it.reasons.iter().any(|r| r.rule == "no_team_reply" && r.line == "No reply in 5 days."));
         assert_eq!((it.tags.clone(), it.issue, it.wide), (vec!["Bug Bounty".to_owned()], true, true));
+    }
+
+    #[test]
+    fn a_report_from_today_goes_first_and_shows_in_everything() {
+        let new = one(issue(2, json!({ "createdAt": at(NOW - 3600), "labels": labels(&["Low", "Security Team"]) }))).unwrap();
+        assert_eq!((new.section, new.reasons[0].rule.as_str(), new.line.as_str(), new.wide), (Section::Fresh, "fresh", "New report, opened today.", false));
+        let bare = one(issue(3, json!({ "createdAt": at(NOW - DAY - 60) }))).unwrap();
+        assert_eq!(bare.line, "New report, no severity yet, opened yesterday.");
+        // Old reports: no severity for 60 days, and a reporter waiting on the team.
+        let old = one(issue(4, json!({ "createdAt": at(NOW - 60 * DAY) }))).unwrap();
+        assert_eq!((old.reasons[0].rule.as_str(), old.line.as_str(), old.wide), ("no_severity", "No severity yet. Opened 60 days ago.", true));
+        let waiting = one(issue(5, json!({ "createdAt": at(NOW - 40 * DAY), "labels": labels(&["High"]), "comments": { "nodes": [
+            comment("dev", "MEMBER", 39, "looking"), comment("rep", "NONE", 30, "any news?")] } }))).unwrap();
+        let mut all = vec![waiting, old, bare, new];
+        crate::today::rank(&mut all);
+        assert_eq!(all.iter().map(|i| i.number).collect::<Vec<_>>(), vec![2, 3, 5, 4]);
     }
 
     #[test]

@@ -174,7 +174,7 @@ fn today_lists_ranks_and_hides() {
     let v = hub.today(None).unwrap();
     assert_eq!(rows(&v, "mine"), [1], "{v}");
     assert_eq!(rows(&v, "reviews"), [2]);
-    assert_eq!(v["sections"][0]["items"][0]["line"], "Reply to bob's 1 open thread.");
+    assert_eq!(v["sections"][1]["items"][0]["line"], "Reply to bob's 1 open thread.");
     assert_eq!(v["jobs"], json!([{ "name": "Everything", "count": 2 }, { "name": "Work", "count": 1 }]));
     assert_eq!(v["login"], "me");
     let n = fake.searches.lock().unwrap().len();
@@ -223,14 +223,14 @@ fn today_lists_ranks_and_hides() {
     assert_eq!(v["hidden"][0]["claude"], json!({ "act": "hide", "why": "FOCIL is on hold" }));
     assert_eq!(v["reply"], "Hid #2.");
     assert_eq!(v["notes"][0]["text"], "FOCIL work does not matter now");
-    assert!(v["sections"][0]["items"][0]["why"].as_str().unwrap().ends_with("Claude moved it down, from your notes: not urgent."), "{v}");
+    assert!(v["sections"][1]["items"][0]["why"].as_str().unwrap().ends_with("Claude moved it down, from your notes: not urgent."), "{v}");
     let prompt = std::fs::read_to_string(root.join("home/today/prompt.txt")).unwrap();
     assert!(prompt.contains("1. FOCIL work does not matter now") && prompt.contains("x/y#2 [Reviews]") && prompt.contains("<github-data>PR 2</github-data>"), "{prompt}");
     // A note belongs to the tab it was told in: the Work job has neither the note,
     // nor Claude's reply, nor its verdicts.
     let w = hub.today(Some("Work")).unwrap();
     assert_eq!((w["notes"].as_array().unwrap().len(), w["reply"].is_null()), (0, true), "{w}");
-    assert!(!w["sections"][0]["items"][0]["why"].as_str().unwrap().contains("Claude moved"), "{w}");
+    assert!(!w["sections"][1]["items"][0]["why"].as_str().unwrap().contains("Claude moved"), "{w}");
     // The list is saved, so a restart of the hub shows it at once.
     assert!(root.join("home/today/list.json").is_file());
     // The same notes and PRs: a refresh does not ask Claude again.

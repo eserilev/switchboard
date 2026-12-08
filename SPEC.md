@@ -3162,6 +3162,7 @@ hide_labels = ["wontfix", "duplicate", "invalid", "Resolved"]
 tag_labels = ["Bug Bounty", "Security Team"]   # shown as a tag on the row
 reply_days = 2                         # a report with no team reply after this is late
 stale_days = 14
+fresh_days = 3                         # a report opened fewer days ago than this is new
 ```
 
 - `read` and `scope` belong to the job. `kind` and the label lists belong to the repo, so two jobs that share a repo rank it the same way.
@@ -3182,6 +3183,7 @@ A job whose repos are all `kind = "reports"` shows these sections in place of Yo
 
 | Section | What is in it |
 |---|---|
+| **New reports** | Open issues opened fewer than `fresh_days` ago, not assigned to you and not asking you. First of all sections, and also in Everything. |
 | **Assigned to you** | Open issues assigned to you. |
 | **Needs triage** | Open issues with no assignee, or with no severity label. |
 | **Waiting on the team** | Open issues where a reporter wrote last, longer ago than `reply_days`. |
@@ -3194,13 +3196,15 @@ The rules. Each gives a line and a weight, as in 39.4:
 |---|---|---|---|
 | `reporter_replied` | Assigned to you, and a reporter wrote after your last comment. | "Shota replied 2 days ago. Answer." | 45 |
 | `mentioned` | Your login in a comment after your last comment. | "Matus asked you 1 day ago." | 40 |
-| `no_severity` | No severity label. | "New report, no severity yet." | 35 |
+| `fresh` | Opened fewer than `fresh_days` ago. | "New report, no severity yet, opened today." | 90 |
+| `no_severity` | No severity label, and not new. | "No severity yet. Opened 40 days ago." | 35 |
 | `no_team_reply` | No team comment, older than `reply_days`. | "No reply in 4 days." | 30 |
 | `no_fix` | Assigned to you; no PR names it. | "No fix PR yet." | 30 |
 | `fix_open` | Assigned to you; an open PR names it. | "Fix PR sigp/lighthouse#10600 is open: review it." | 25 |
 | `unassigned` | A severity label, no assignee. | "High report with no owner." | 20 |
 | `stale` | No event for `stale_days`. | "No activity in 15 days." | 10 |
 
+- **New first:** `fresh` is above any other rule with its severity bonus (45 + 40), so a report from today goes before an old one. A new report shows in Everything too, though it does not involve you: the user wants new bounty reports seen at once.
 - **Severity raises the rank** inside a section: Critical +40, High +30, Medium +20, Low +10, Informational 0. The list order of `severity` sets this, so a repo with other names works too.
 - **The row:** the issue number, the line, the title, the severity as a colored chip, and the `tag_labels` it has.
 - An item with a `hide_labels` label never shows.

@@ -1039,7 +1039,7 @@ impl Hub {
         };
         let rows: Vec<Item> = items
             .into_iter()
-            .filter(|i| matches!(i.section, today::Section::Assigned | today::Section::Triage | today::Section::Waiting))
+            .filter(|i| matches!(i.section, today::Section::Fresh | today::Section::Assigned | today::Section::Triage | today::Section::Waiting))
             .filter(open_now)
             .filter(|i| force || swept.get(&sw::key(&i.repo, i.number)) != Some(&i.last_event))
             .take(SWEEP_MAX)
