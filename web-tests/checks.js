@@ -432,6 +432,17 @@
     check("› moves the player one step at a time", $("#rguide section.drawn .dpos")?.textContent === "Step 2 of 3", $("#rguide section.drawn .dpos")?.textContent);
     $("#rguide section.drawn")?.querySelector('[data-dact="prev"]').click();
     check("‹ moves back", $("#rguide section.drawn .dpos")?.textContent === "Step 1 of 3", $("#rguide section.drawn .dpos")?.textContent);
+    // Expand shows the diagram alone over the window; its player is the same player.
+    $("#rguide section.drawn [data-dexp]")?.click();
+    const full = $(".dfull");
+    check("Expand opens the diagram full screen, with its title", !!full && full.querySelector(".dfull-title")?.textContent === "Prep run race" && full.querySelector("figure.diagram")?.dataset.dkey === $("#rguide section.drawn figure.diagram")?.dataset.dkey, full?.outerHTML.slice(0, 300));
+    full?.querySelector('[data-dact="next"]')?.click();
+    check("a step in the full view moves the player on the page too", $("#rguide section.drawn .dpos")?.textContent === "Step 2 of 3" && full?.querySelector(".dpos")?.textContent === "Step 2 of 3", $("#rguide section.drawn .dpos")?.textContent);
+    full?.querySelector("[data-dclose]")?.click();
+    check("✕ closes the full view", !$(".dfull"));
+    $("#rguide section.drawn [data-dexp]")?.click();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    check("Escape closes the full view", !$(".dfull"));
   }
   {
     // A ```mermaid block is a diagram; until Mermaid draws it, it shows its source as text.

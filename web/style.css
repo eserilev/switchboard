@@ -630,7 +630,7 @@ tr.gap .hidden { color: var(--muted); font-size: 11px; }
 /* A diagram draws in the dark colours of the desktop (Mermaid's theme reads them once),
    so its box keeps them too: the phone's light theme sets other --fg and --line. */
 figure.diagram { --fg: #dfe4ec; --line: #2c3442; --muted: #8b95a6; --panel: #1a1f28; --panel-2: #212835; --accent: #d9b56c; color: var(--fg); color-scheme: dark; }
-figure.diagram { margin: .6em 0 .9em; padding: 14px 12px; max-width: 100%; box-sizing: border-box; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; text-align: center; }
+figure.diagram { margin: .6em 0 .9em; padding: 14px 12px; max-width: 100%; box-sizing: border-box; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; text-align: center; }
 figure.diagram svg { max-width: none; height: auto; }
 figure.diagram svg * { filter: none !important; }
 figure.diagram svg .node rect, figure.diagram svg rect.actor { rx: 6px; ry: 6px; }
@@ -658,6 +658,23 @@ figure.diagram svg text.dnow { fill: var(--accent) !important; font-weight: 700;
 figure.diagram svg .dnow.messageLine0, figure.diagram svg .dnow.messageLine1 { stroke: var(--accent) !important; stroke-width: 2.5px !important; }
 figure.diagram svg rect.note.dnow { stroke: var(--accent) !important; }
 figure.diagram svg text, figure.diagram svg line, figure.diagram svg path, figure.diagram svg rect { transition: opacity .35s, fill .35s, stroke .35s; }
+/* Expand: the diagram alone over the whole screen (diagram.js expand). */
+figure.diagram { position: relative; padding-top: 34px; }
+figure.diagram .dexp { position: absolute; top: 6px; right: 6px; z-index: 1; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); color: var(--fg); font: 600 12px/1 var(--body); padding: 6px 10px; cursor: pointer; }
+figure.diagram .dexp:hover { border-color: var(--accent); }
+.dfull { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; background: #12161d; color: #dfe4ec; color-scheme: dark; }
+/* The phone hides all of the desktop page under its screens; the full view stays. */
+html body.sbm-on > div.dfull.dfull { display: flex !important; }
+.dfull-bar { flex: none; display: flex; align-items: center; gap: 10px; padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left)); border-bottom: 1px solid #2c3442; font: 600 14px/1.3 var(--body); }
+.dfull-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dfull-turn { display: none; color: #8b95a6; font-weight: 400; font-size: 12px; }
+@media (orientation: portrait) and (max-width: 600px) { .dfull-turn { display: inline; } }
+.dfull .dclose { flex: none; width: 40px; height: 40px; border: 0; border-radius: 50%; background: #212835; color: #dfe4ec; font: 16px/1 var(--body); cursor: pointer; }
+.dfull-body { flex: 1; overflow: auto; padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); -webkit-overflow-scrolling: touch; }
+.dfull figure.diagram { margin: 0; min-height: 100%; border: 0; border-radius: 0; background: none; padding-top: 14px; overflow: visible; }
+.dfull figure.diagram .dexp { display: none; }
+.dfull .dstage { overflow: visible; }
+.dfull .dplay { position: sticky; left: 0; bottom: 0; background: #12161d; padding-bottom: 8px; }
 section.drawn { margin: 12px 0; }
 section.drawn .dlabel { font: 600 12px/1.4 var(--body); color: var(--claude-fg); margin-bottom: 2px; }
 /* The phone: its own Claude colour, and buttons big enough for a thumb. */

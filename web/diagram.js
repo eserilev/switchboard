@@ -75,7 +75,7 @@
   // The window draws the whole diagram once, so nothing moves; step k shows steps 1
   // to k, fades the rest, and marks step k in gold. Step 0 is the whole diagram. The
   // step is kept in `pos`, so a repaint of the page keeps it.
-  const anims = new Map(); // key → { src, play }
+  const figs = new Map(); // key → { src, play }, for each diagram on the page
   const byFull = new Map(); // full source → play, for a ```mermaid block of a step
   const pos = new Map(); // key → step
   const timers = new Map(); // key → interval of Play
@@ -90,20 +90,40 @@
 
   // The HTML for one diagram. A drawn one comes back at once; a new one is a
   // placeholder that shows its source until draw() runs. With `play`, a player.
-  function html(src, play) {
+  // Each has an Expand button for the full view, as the code on the phone has.
+  function html(src, play, title) {
     const full = String(src ?? "").trim();
-    const p = play?.steps ? play : byFull.get(full);
-    if (!p || !(p.steps > 1)) {
-      const svg = done.get(full);
-      return svg ? `<figure class="diagram" data-fit="1">${svg}</figure>` : wait("figure", "diagram", full);
-    }
+    let p = play?.steps ? play : byFull.get(full);
+    if (!(p?.steps > 1)) p = null;
     const key = hash(full);
-    anims.set(key, { src: full, play: p });
-    const k = Math.min(pos.get(key) || 0, p.steps);
+    figs.set(key, { src: full, play: p, title: title || figs.get(key)?.title || "" });
     const svg = done.get(full);
     const stage = svg ? `<div class="dstage" data-fit="1">${svg}</div>` : wait("div", "dstage", full);
-    return `<figure class="diagram anim" data-dkey="${key}">${stage}${player(key, p.steps, k)}</figure>`;
+    const exp = `<button type="button" class="dexp" data-dexp aria-label="Show the diagram full screen">Expand</button>`;
+    const bar = p ? player(key, p.steps, Math.min(pos.get(key) || 0, p.steps)) : "";
+    return `<figure class="diagram${p ? " anim" : ""}" data-dkey="${key}">${exp}${stage}${bar}</figure>`;
   }
+
+  // The full view: the diagram alone over the whole screen, and on a phone turned
+  // sideways, the whole width. It goes on <body>, so a repaint of the page keeps it.
+  // Its player is the same player: both copies show the same step.
+  function expand(key) {
+    const a = figs.get(key);
+    if (!a) return;
+    close();
+    const v = document.createElement("div");
+    v.className = "dfull";
+    v.setAttribute("role", "dialog");
+    v.setAttribute("aria-label", "Diagram, full screen");
+    v.innerHTML = `<div class="dfull-bar"><span class="dfull-title">${esc(a.title || "Diagram")}</span><span class="dfull-turn">Turn the phone for more room</span><button type="button" class="dclose" data-dclose aria-label="Close the full screen diagram">✕</button></div><div class="dfull-body">${html(a.src, a.play, a.title)}</div>`;
+    document.body.appendChild(v);
+  }
+  function close() {
+    for (const v of document.querySelectorAll(".dfull")) v.remove();
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && document.querySelector(".dfull")) { e.preventDefault(); e.stopPropagation(); close(); }
+  }, true);
 
   // The parts of message i (from 0) in Mermaid's sequence SVG: its text, its arrow
   // and its number, in that order for each message. Notes and boxes come in the
@@ -117,9 +137,9 @@
     return ok ? { texts, lines, nums, noteRects, noteTexts, boxes } : null;
   }
   function show(fig) {
-    const a = anims.get(fig.dataset.dkey);
+    const a = figs.get(fig.dataset.dkey);
     const svg = fig.querySelector(".dstage svg");
-    if (!a || !svg) return;
+    if (!a?.play || !svg) return;
     const x = parts(svg, a.play);
     if (!x) { fig.querySelector(".dplay")?.remove(); return; }
     const k = pos.get(fig.dataset.dkey) || 0;
@@ -138,8 +158,8 @@
 
   // Shows step k of a player, in every copy of it on the page.
   function go(key, k) {
-    const a = anims.get(key);
-    if (!a) return;
+    const a = figs.get(key);
+    if (!a?.play) return;
     pos.set(key, Math.max(0, Math.min(k, a.play.steps)));
     for (const f of document.querySelectorAll(`figure.diagram.anim[data-dkey="${key}"]`)) {
       const bar = f.querySelector(".dplay");
@@ -152,8 +172,8 @@
     timers.delete(key);
   }
   function play(key) {
-    const a = anims.get(key);
-    if (!a) return;
+    const a = figs.get(key);
+    if (!a?.play) return;
     if (timers.has(key)) { stop(key); go(key, pos.get(key) || 0); return; }
     const k = pos.get(key) || 0;
     timers.set(key, setInterval(() => {
@@ -165,13 +185,21 @@
     go(key, k === 0 || k === a.play.steps ? 1 : k + 1);
   }
   document.addEventListener("click", (e) => {
+    const x = e.target.closest?.("[data-dexp], [data-dclose]");
+    if (x) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (x.matches("[data-dclose]")) close();
+      else expand(x.closest("figure.diagram")?.dataset.dkey);
+      return;
+    }
     const b = e.target.closest?.(".dplay [data-dact]");
     if (!b) return;
     e.preventDefault();
     e.stopPropagation();
     const key = b.closest(".dplay").dataset.dkey;
     const k = pos.get(key) || 0;
-    const n = anims.get(key)?.play.steps || 0;
+    const n = figs.get(key)?.play?.steps || 0;
     if (b.dataset.dact === "play") return play(key);
     stop(key);
     if (b.dataset.dact === "next") go(key, Math.min(n, k + 1));
@@ -191,8 +219,8 @@
     svg.style.width = `${Math.max(room, Math.round(w * least))}px`;
   }
 
-  const WAITING = "figure.diagram.wait, .dstage.wait";
-  const FITTING = "figure.diagram[data-fit], .dstage[data-fit]";
+  const WAITING = ".dstage.wait";
+  const FITTING = ".dstage[data-fit]";
   let queued = false;
   function draw() {
     if (queued) return;
@@ -200,11 +228,11 @@
     requestAnimationFrame(async () => {
       queued = false;
       for (const f of document.querySelectorAll(FITTING)) { f.removeAttribute("data-fit"); fit(f); const a = f.closest("figure.diagram.anim"); if (a) show(a); }
-      const figs = [...document.querySelectorAll(`figure.diagram.wait:not([data-busy]), .dstage.wait:not([data-busy])`)];
-      if (!figs.length) return;
+      const list = [...document.querySelectorAll(".dstage.wait:not([data-busy])")];
+      if (!list.length) return;
       let mm;
       try { mm = await load(); } catch (_) { return; }
-      for (const f of figs) {
+      for (const f of list) {
         const key = f.dataset.src || "";
         f.dataset.busy = "1";
         let svg = done.get(key);
@@ -257,8 +285,8 @@
   // and those for the whole PR, newest first.
   function drawn(list, step) {
     const mine = (list || []).filter((d) => !d.step || d.step === step).slice().reverse();
-    return mine.map((d) => `<section class="drawn"><div class="dlabel">Claude drew${d.title ? ` · ${esc(d.title)}` : ""}</div>${html(d.mermaid, d.play)}</section>`).join("");
+    return mine.map((d) => `<section class="drawn"><div class="dlabel">Claude drew${d.title ? ` · ${esc(d.title)}` : ""}</div>${html(d.mermaid, d.play, d.title)}</section>`).join("");
   }
 
-  window.sbDiagram = { html, draw, place, drawn };
+  window.sbDiagram = { html, draw, place, drawn, expand, close };
 })();

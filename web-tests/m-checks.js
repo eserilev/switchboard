@@ -353,6 +353,10 @@
   check("the Ask pane's diagram shows on the phone too, with its player", $("section.drawn .dlabel")?.textContent === "Claude drew · Read errors" && $("section.drawn .dpos")?.textContent === "All 2 steps", $("section.drawn")?.outerHTML);
   check("the player's buttons are big enough for a thumb", [...$$("section.drawn .dbtn")].every((b) => b.getBoundingClientRect().height >= 40 && b.getBoundingClientRect().width >= 44), [...$$("section.drawn .dbtn")].map((b) => `${b.getBoundingClientRect().width}x${b.getBoundingClientRect().height}`).join(" "));
   check("a diagram keeps its dark colours in the phone's light theme", getComputedStyle($("section.drawn figure.diagram")).getPropertyValue("--fg").trim() === "#dfe4ec");
+  $("section.drawn [data-dexp]")?.click();
+  check("Expand on the phone shows the diagram over the whole screen", !!$(".dfull") && getComputedStyle($(".dfull")).display === "flex" && $(".dfull").getBoundingClientRect().width === innerWidth, $(".dfull")?.outerHTML.slice(0, 200));
+  $(".dfull [data-dclose]")?.click();
+  check("✕ closes it", !$(".dfull"));
   check("a mermaid block in a step is a diagram between its paragraphs", [...$$(".m-what figure.diagram")].some((f) => f.textContent.includes("flowchart LR")) && [...$$(".m-what > p")].map((p) => p.textContent).join("|") === "Before: it swallowed errors.|Now: it returns them.", $(".m-what")?.innerHTML);
   location.hash = "#review/r1/2/notes";
   await wait(400);
