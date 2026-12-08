@@ -477,7 +477,8 @@
   const noteKey = (sid, n) => `${sid}|${n.severity}|${n.file || ""}:${n.line || ""}|${n.text}`;
   function takeNotes(r, sid, take) {
     const gone = new Set(r.dismissed || []);
-    return (take?.notes || []).map((n) => ({ ...n, side: n.side || "new", key: noteKey(sid, n), dismissed: gone.has(noteKey(sid, n)) }));
+    const lensTitle = (id) => (r.guide?.lens_run || []).find((l) => l.id === id)?.title || id;
+    return (take?.notes || []).map((n) => ({ ...n, side: n.side || "new", key: noteKey(sid, n), dismissed: gone.has(noteKey(sid, n)), lensTitle: n.lens ? lensTitle(n.lens) : null }));
   }
   const worst = (notes) => SEVS.find((v) => notes.some((n) => n.severity === v));
   const sevChip = (v, text) => `<span class="sevchip sev-${esc(v)}">${esc(text ?? v)}</span>`;
@@ -486,7 +487,8 @@
     if (n.dismissed && !extra?.show) return `<div class="tdismissed" data-tn="${esc(n.key)}">A dismissed note${n.line ? ` on line ${esc(n.line)}` : ""} <button type="button" data-tshow>Show</button><button type="button" data-tundo>Undo</button></div>`;
     const at = extra?.at && n.file ? `<span class="tat">${esc(n.file.split("/").pop())}${n.line ? `:${esc(n.line)}` : ""}</span>` : "";
     const added = extra?.added ? `<span class="tadded">✓ Added</span>` : "";
-    return `<div class="ncard tnote" data-tn="${esc(n.key)}"><div class="dmeta"><span class="who">Claude's note</span>${sevChip(n.severity)}${at}${added}</div>
+    const lens = n.lensTitle ? `<span class="lnchip lnnote" title="From the lens ${esc(n.lensTitle)}">${esc(n.lensTitle)}</span>` : "";
+    return `<div class="ncard tnote" data-tn="${esc(n.key)}"><div class="dmeta"><span class="who">Claude's note</span>${sevChip(n.severity)}${lens}${at}${added}</div>
       <div class="dtext md">${mdi(n.text)}</div>
       <div class="nacts">${n.line ? `<button type="button" class="btn sm" data-tadd>Add as comment</button>` : ""}<button type="button" class="btn sm" data-task>Ask</button>${n.dismissed ? `<button type="button" class="btn sm ghost" data-tundo>Undo</button>` : `<button type="button" class="btn sm ghost" data-tdis>Dismiss</button>`}</div></div>`;
   }
@@ -1778,6 +1780,23 @@
     if (typed || same) window.SBInsp.refresh(true);
   }
 
+  // The lenses of a PR review (SPEC 44.4): each lens as a toggle for this PR, the
+  // answer of each lens that ran, and a line when the guide is behind its lenses.
+  function lensSection(r) {
+    const ls = r.lenses?.lenses || [];
+    const ran = r.guide?.lens_run || [];
+    const answers = r.guide?.take?.lenses || [];
+    if (!ls.length && !ran.length) return `<div class="isec"><div class="isech">Lenses</div><p class="tk-dim">No lenses yet. <button type="button" class="ilink" data-iact="lens-open">Add one</button> to look at every PR of a repo from one more angle.</p></div>`;
+    const chips = ls.map((l) => `<button type="button" class="lntog" data-iact="lens-toggle" data-lens="${esc(l.id)}" data-picked="${l.picked}" aria-pressed="${l.picked}" title="${esc(l.picked ? `Runs on this PR. Click to turn it off for this PR.` : `Not on this PR. Click to turn it on for this PR.`)}${l.on !== null ? " (your pick for this PR)" : ""}">${esc(l.title)}</button>`).join("");
+    const ans = ran.map((l) => {
+      const a = answers.find((x) => x.id === l.id);
+      const src = (l.sources || []).filter((x) => x.commit).map((x) => `${x.source.split("@")[0]} at ${x.commit.slice(0, 7)}`).join(", ");
+      return `<div class="lnans"><span class="lnchip lnnote">${esc(l.title)}</span>${a ? `<span class="verdict v-${esc(a.verdict)}">${esc(VERDICT[a.verdict] || a.verdict)}</span><div class="tk-checked">${mdi(a.checked || "")}</div>` : '<span class="tk-dim">no answer</span>'}${src ? `<div class="tk-dim mono">${esc(src)}</div>` : ""}</div>`;
+    }).join("");
+    const stale = r.lenses?.stale && r.guide ? `<p class="lnstale">The lenses changed since this guide was written. <button type="button" class="ilink" data-iact="restart">Restart</button> writes it again with them.</p>` : "";
+    return `<div class="isec"><div class="isech">Lenses</div><div class="lntogs">${chips}</div>${stale}${ans}</div>`;
+  }
+
   function prInspector(r) {
     const l = local(r.id);
     const busy = BUSY.includes(r.status);
@@ -1819,12 +1838,12 @@
         { label: "Re-run Claude's take on the PR", act: "prretake", disabled: busy || !steps(r).length },
         { label: l.mode === "files" ? "Show the guide" : "Show the files", act: "mode", key: "f" },
       ],
-      body: take + draftsHtml(r),
+      body: take + lensSection(r) + draftsHtml(r),
       danger: [
         ...(busy ? [] : [{ label: "Restart", act: "restart", title: `Fetch the PR again, compare it with ${r.base_ref || "its base branch"} as it is now, and write a new guide` }]),
         { label: "Close review", act: "close" },
       ],
-      onAct: (act) => {
+      onAct: (act, b) => {
         const id = r.id;
         if (act === "retry") call("review_retry", { id });
         if (act === "update") { l.diff.clear(); l.files = null; call("review_update", { id }); }
@@ -1834,6 +1853,12 @@
         if (act === "mode") setMode(id, l.mode === "files" ? "guide" : "files");
         if (act === "restart") restartReview(id);
         if (act === "close") closeReview(id);
+        if (act === "lens-open") window.SB.setTab("lenses");
+        if (act === "lens-toggle") {
+          const lens = b?.dataset.lens;
+          const on = b?.dataset.picked !== "true";
+          call("lens_pick", { repo: r.repo, number: r.number, id: lens, on }).catch(() => {});
+        }
       },
     };
   }

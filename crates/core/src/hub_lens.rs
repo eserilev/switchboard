@@ -261,19 +261,83 @@ pub fn prepare(paths: &Paths, cfg: &Config, lenses: &[Lens]) -> (Vec<lens::LensR
     (runs, dirs)
 }
 
+/// One lens as the review header shows it.
+#[derive(serde::Serialize, Debug, Clone, PartialEq)]
+pub struct LensChip {
+    pub id: String,
+    pub title: String,
+    pub version: u32,
+    /// It runs on this PR now.
+    pub picked: bool,
+    /// You turned it on (true) or off (false) for this PR; null: the repo's default.
+    pub on: Option<bool>,
+}
+
+/// The lenses part of a review view (SPEC 44.4).
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Default)]
+pub struct LensView {
+    /// Every lens of the library, in id order.
+    pub lenses: Vec<LensChip>,
+    /// The guide's take was written with other lenses, or other versions, than
+    /// would run now: a lens was edited, deleted or picked since.
+    pub stale: bool,
+}
+
+/// The lenses of a review: what runs now, and whether the guide is behind them.
+pub fn view_of(paths: &Paths, repo: &str, number: u64, files: &[String], guide: Option<&Value>) -> LensView {
+    if number == 0 {
+        return LensView::default();
+    }
+    let (all, _) = lens::list(&lens_dir(paths), lens::KINDS);
+    let picks = picks_of(paths, repo, number);
+    let now: Vec<(String, u32)> = lens::picked(&all, &picks, repo, files).iter().map(|l| (l.id.clone(), l.head.version)).collect();
+    let lenses = all
+        .iter()
+        .map(|l| LensChip {
+            id: l.id.clone(),
+            title: l.head.title.clone(),
+            version: l.head.version,
+            picked: now.iter().any(|(id, _)| id == &l.id),
+            on: if picks.on.contains(&l.id) { Some(true) } else if picks.off.contains(&l.id) { Some(false) } else { None },
+        })
+        .collect();
+    let stale = guide.is_some_and(|g| {
+        let mut ran: Vec<(String, u32)> = g
+            .get("lens_run")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|l| Some((l.get("id")?.as_str()?.to_owned(), l.get("version")?.as_u64()? as u32)))
+            .collect();
+        ran.sort();
+        ran != now
+    });
+    LensView { lenses, stale }
+}
+
 impl Hub {
     pub fn lens_list(&self) -> Value {
         list_in(&lens_dir(&self.paths))
     }
 
+    /// Every open PR review shows the change of a lens (its stale line, 44.3).
+    fn emit_reviews(&self) {
+        let ids: Vec<String> = self.reviews.lock().unwrap().iter().filter(|(_, r)| r.row.number > 0).map(|(k, _)| k.clone()).collect();
+        for rid in ids {
+            self.emit_review(&rid);
+        }
+    }
+
     pub fn lens_save(&self, form: LensForm) -> Res<Value> {
         let l = save_in(&lens_dir(&self.paths), &self.config(), form)?;
+        self.emit_reviews();
         tracing::info!(target: "sb::lens", id = %l.id, version = l.head.version, "lens saved");
         Ok(serde_json::to_value(l).unwrap_or(Value::Null))
     }
 
     pub fn lens_remove(&self, id: &str) -> Res<()> {
         lens::remove(&lens_dir(&self.paths), id)?;
+        self.emit_reviews();
         tracing::info!(target: "sb::lens", id, "lens removed");
         Ok(())
     }
@@ -284,6 +348,11 @@ impl Hub {
 
     pub fn lens_pick(&self, repo: &str, number: u64, id: &str, on: Option<bool>) -> Res<Value> {
         let p = pick_in(&self.paths, repo, number, id, on)?;
+        // The reviews of this PR show the new picks, and whether the take is behind.
+        let ids: Vec<String> = self.reviews.lock().unwrap().iter().filter(|(_, r)| r.row.number == number && r.row.repo.eq_ignore_ascii_case(repo)).map(|(k, _)| k.clone()).collect();
+        for rid in ids {
+            self.emit_review(&rid);
+        }
         Ok(serde_json::to_value(p).unwrap_or(Value::Null))
     }
 }
@@ -365,6 +434,28 @@ mod tests {
         cfg.review.spec_clones = vec!["/etc".into()];
         assert_eq!(prepare(&p, &cfg, &[bad]).1, ["/etc"], "a spec clone is a root");
         std::env::remove_var(GIT_BASE_VAR);
+    }
+
+    #[test]
+    fn the_view_says_what_runs_and_when_the_take_is_behind() {
+        let p = paths("view");
+        let dir = lens_dir(&p);
+        let cfg = Config::default();
+        save_in(&dir, &cfg, form("prysm")).unwrap();
+        let files = vec!["consensus/a.rs".to_string()];
+        let guide = json!({"steps": [], "lens_run": [{"id": "prysm", "title": "P", "version": 1}]});
+        let v = view_of(&p, "sigp/lighthouse", 7, &files, Some(&guide));
+        assert_eq!(v.lenses, [LensChip { id: "prysm".into(), title: "Compare with Prysm".into(), version: 1, picked: true, on: None }]);
+        assert!(!v.stale);
+        save_in(&dir, &cfg, form("prysm")).unwrap();
+        assert!(view_of(&p, "sigp/lighthouse", 7, &files, Some(&guide)).stale, "an edit");
+        assert!(view_of(&p, "sigp/lighthouse", 7, &files, Some(&json!({"steps": []}))).stale, "a lens picked since");
+        pick_in(&p, "sigp/lighthouse", 7, "prysm", Some(false)).unwrap();
+        let v = view_of(&p, "sigp/lighthouse", 7, &files, Some(&json!({"steps": []})));
+        assert!(!v.stale && !v.lenses[0].picked && v.lenses[0].on == Some(false), "off for the PR, and the guide had none");
+        assert!(view_of(&p, "sigp/lighthouse", 7, &files, Some(&guide)).stale, "a lens the guide read is off now");
+        assert!(!view_of(&p, "sigp/lighthouse", 7, &files, None).stale, "no guide yet: nothing is behind");
+        assert_eq!(view_of(&p, "x/y", 0, &files, Some(&guide)), LensView::default(), "a local review has no lens");
     }
 
     #[test]

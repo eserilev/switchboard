@@ -456,6 +456,27 @@
     check("the inspector shows Claude's take on the PR, with its notes", f.Claude === "needs a change · 1 should fix" && $("#insp .iextra").textContent.includes("no test for slot 0") && $("#insp .iextra").textContent.includes("No test covers slot 0") && !!$("#insp .iextra .tnote .sev-should"), JSON.stringify(f));
     check("the inspector shows the coverage line of the checker", f.Coverage === "✓ All 3 changed lines in 1 files covered", f.Coverage);
     check("the inspector has Copy all comments, Re-run take and the Files switch", ["copy", "prretake", "mode"].every((a) => !!$(`#insp .iacts [data-iact="${a}"]`)) && $('#insp [data-iact="mode"] kbd')?.textContent === "f");
+    // Lenses (SPEC 44.4): the toggles, each lens's answer, the stale line, and a lens note's chip.
+    const rv = window.SB.S.reviews.get(window.SB.S.tab);
+    check("a review with no lens offers to add one", $("#insp .iextra").textContent.includes("No lenses yet") && !!$('#insp [data-iact="lens-open"]'));
+    const keep = { lenses: rv.lenses, guide: rv.guide };
+    rv.lenses = { stale: true, lenses: [{ id: "prysm", title: "Compare with Prysm", version: 2, picked: true, on: null }, { id: "spec", title: "Check the spec", version: 1, picked: false, on: false }] };
+    rv.guide = structuredClone(rv.guide);
+    rv.guide.lens_run = [{ id: "prysm", title: "Compare with Prysm", version: 1, sources: [{ source: "OffchainLabs/prysm@develop", folder: "/s/prysm", commit: "a1b2c3d4e5f6" }] }];
+    rv.guide.take.lenses = [{ id: "prysm", verdict: "change", checked: "on_block against Prysm's." }];
+    rv.guide.take.notes[0].lens = "prysm";
+    window.SBInsp.refresh(true);
+    const tog = $$("#insp .lntog");
+    check("each lens is a toggle that says whether it runs on this PR", tog.length === 2 && tog[0].getAttribute("aria-pressed") === "true" && tog[1].getAttribute("aria-pressed") === "false" && tog[1].title.includes("your pick"), tog.map((t) => t.outerHTML).join());
+    check("each lens that ran shows its answer and the commit it read", $("#insp .lnans")?.textContent.includes("needs a change") && $("#insp .lnans").textContent.includes("on_block against Prysm's.") && $("#insp .lnans").textContent.includes("OffchainLabs/prysm at a1b2c3d"), $("#insp .lnans")?.textContent);
+    check("a guide behind its lenses says so and offers Restart", $("#insp .lnstale")?.textContent.includes("The lenses changed") && !!$('#insp .lnstale [data-iact="restart"]'));
+    check("a lens note shows its lens", $("#insp .iextra .tnote .lnnote")?.textContent === "Compare with Prysm");
+    window.__calls.length = 0;
+    tog[1].click();
+    await wait(50);
+    const pk = called("lens_pick").at(-1)?.[1];
+    check("a toggle turns the lens on or off for this PR", pk && pk.id === "spec" && pk.on === true && pk.number === rv.number && pk.repo === rv.repo, JSON.stringify(pk));
+    Object.assign(rv, keep);
     window.SBInsp.close();
   }
   window.__calls.length = 0;

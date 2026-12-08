@@ -214,6 +214,8 @@ pub struct ReviewView {
     pub show: Option<crate::hub_show::Show>,
     /// A PR review: its drafts on GitHub, as a pending review (SPEC 11.8.1).
     pub sync: Option<crate::hub_sync::SyncView>,
+    /// The lenses of the review, and whether the take is behind them (SPEC 44.4).
+    pub lenses: crate::hub_lens::LensView,
 }
 
 /// What the window shows before a send: the GitHub account, the head, and where
@@ -591,6 +593,11 @@ impl Hub {
             commits: r.commits.clone(),
             mentions: r.mentions.clone(),
             show: r.show.clone(),
+            lenses: {
+                let guide: Option<Value> = r.row.guide.as_deref().and_then(|g| serde_json::from_str(g).ok());
+                let files: Vec<String> = r.model.as_ref().map(|m| m.files.iter().filter_map(|f| f.new_path.clone().or(f.old_path.clone())).collect()).unwrap_or_default();
+                crate::hub_lens::view_of(&self.paths, &r.row.repo, r.row.number, &files, guide.as_ref())
+            },
             sync: if r.row.is_local() || !self.sync_on() {
                 None
             } else {

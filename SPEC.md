@@ -1214,7 +1214,7 @@ Not tested yet:
 
 ### 23.x Lenses (44), as built so far
 
-- Built: `lens.rs` (the files, the list, save, sources, picks), `hub_lens.rs` (the commands of 44.3.1) and the crate `lens-check` with its tests against plain models. The run: the prompt section, the args, the sources, `lens_run` and the `lenses` take check. The window: the Lenses screen with the library and the form (44.5). Not built yet: the stale mark on a lens edit, delete or fetch (44.3, M4), the lens chips and notes in the review (44.4), Add lens with Claude, and cases. `models/lens.qnt` is done. Tested in units, not yet with a real `claude` run.
+- Built: `lens.rs` (the files, the list, save, sources, picks), `hub_lens.rs` (the commands of 44.3.1) and the crate `lens-check` with its tests against plain models. The run: the prompt section, the args, the sources, `lens_run` and the `lenses` take check. The window: the Lenses screen with the library and the form (44.5). The review: the lens part of the inspector, the chip on a lens note, and the stale line on a lens edit, remove or pick (44.4). Not built yet: the stale mark on a source fetch, Add lens with Claude (44.5), and cases (44.6). `models/lens.qnt` is done. Tested in units, not yet with a real `claude` run.
 - `lens-check` is written in the Aeneas subset, but its Lean proofs (L1 to L4) are not done yet, so it is not in `proofs/CRATES`.
 
 ## 24. Verified guide check
@@ -3786,9 +3786,13 @@ Why admin: a lens changes what every later review run reads, as `settings_save` 
 ### 44.4 In the review
 
 - Each note of a lens shows a chip with the lens title, next to its severity.
-- The inspector lists each lens with its verdict, `checked` and source commits.
-- The header's lens chips: click one to turn it off for this PR; `+ Lens` turns on another.
-- Wrong: a lens note gets one more action next to Dismiss. It asks "What is wrong?", and saves a case (44.6).
+- The inspector of a PR review has a Lenses part:
+  - each lens of the library as a toggle. Pressed: it runs on this PR. A click turns it off, or on, for this PR (`lens_pick`); the tooltip says when the pick is yours and not the repo's default. With no lens, it offers to add one, and opens the Lenses screen;
+  - for each lens that ran: its verdict, its `checked`, and the commit of each source it read;
+  - when the take is behind its lenses (`lenses.stale`: a lens was edited, removed, or turned on or off since the guide), the line "The lenses changed since this guide was written", with Restart. An update resumes the old session with the old lenses, so only a new guide reads the new ones.
+- `review_view` has `lenses: {lenses: [{id, title, version, picked, on}], stale}` (`hub_lens::view_of`). A save or remove of a lens sends every open PR review again, and a pick sends the reviews of that PR, so each window shows the change.
+- A source fetch does not mark the take stale yet: the view does not read the clones. The guide names the commit each lens read.
+- Not built yet: Wrong on a lens note (44.6).
 
 ### 44.5 Add lens
 

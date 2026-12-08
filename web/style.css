@@ -1124,6 +1124,13 @@ body.phone { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(sa
 .lnkinds { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 6px 12px; align-items: center; border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px 10px; }
 .lnkinds legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
 .lnacts { display: flex; gap: 8px; margin-top: 10px !important; }
+.lnnote { border-color: var(--accent-line, var(--line)); color: var(--soft); font-size: 11px; padding: 0 7px; }
+.lntogs { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.lntog { padding: 3px 10px; border: 1px dashed var(--line); border-radius: 12px; background: transparent; color: var(--muted); font: 12px/1.4 var(--body); cursor: pointer; }
+.lntog[aria-pressed="true"] { border-style: solid; background: var(--panel-2); color: var(--fg); }
+.lnans { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 0; border-top: 1px solid var(--line); }
+.lnans .tk-checked, .lnans .tk-dim { flex-basis: 100%; }
+.lnstale { margin: 4px 0 8px; color: var(--soft); font-size: 12px; }
 .lnempty { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; max-width: 560px; }
 
 /* ---------- Plugins (SPEC 43) ---------- */
