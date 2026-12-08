@@ -14,8 +14,8 @@ pub const MAX_TEXT: usize = 4000;
 pub const MAX_ID: usize = 40;
 
 /// The diagram kinds of the app (SPEC 11.18). A lens picks from these; the app
-/// keeps the templates. When `diagram.rs` lands this is `diagram::KINDS`.
-pub const KINDS: &[&str] = &["block_tree", "message_flow", "states", "checkpoints", "slot_timeline"];
+/// keeps the templates.
+pub const KINDS: &[&str] = &crate::diagram::KINDS;
 
 /// A diagram kind a lens adds, and when to draw it (SPEC 11.18).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
