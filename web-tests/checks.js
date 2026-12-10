@@ -2381,8 +2381,16 @@
     window.__emit("link", { up: false, host: "box", why: "another window took over", taken: true });
     await wait(30);
     check("a takeover says so and offers to take it back", $("#linktext").textContent.includes("took over") && $("#linkgo").textContent === "Take it back");
-    window.__emit("link", { up: true, host: "box" });
-    await wait(200);
+    {
+      // An error from while the link was down is old: the review tries its Claude pane again.
+      const real = window.SBReview.linkUp;
+      let n = 0;
+      window.SBReview.linkUp = () => { n++; real(); };
+      window.__emit("link", { up: true, host: "box" });
+      await wait(200);
+      window.SBReview.linkUp = real;
+      check("a link that comes back tells the review to try its Claude pane again", n === 1, n);
+    }
     window.SB.collapse();
     {
       // Both machines at once (SPEC 29.13): a click on a machine shows it, with no restart.

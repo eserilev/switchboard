@@ -88,7 +88,7 @@ let linkNews = 0;
 function linkChanged() {
   if (!LINK.up) LINK.synced = false;
   // A phone: the screens of web/m load their own data.
-  else if (!LINK.synced) { LINK.synced = true; if (!LINK.phone) resync(); }
+  else if (!LINK.synced) { LINK.synced = true; if (!LINK.phone) { resync(); window.SBReview?.linkUp?.(); } }
   drawLink();
 }
 // The rows of the two machines, when both run: a dot for the link and the

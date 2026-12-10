@@ -1282,6 +1282,7 @@
     const ready = r.status === "ready" && steps(r).length > 0;
     try {
       const pane = await invoke("review_term", { id, step: curStep(r, l)?.id ?? null, start: ready });
+      l.termError = null;
       // A local review with its agent pane closed: ask once, not on every draw.
       if (!pane && r.kind === "local") l.noTerm = true;
       if (pane) {
@@ -1987,6 +1988,12 @@
 
   window.SBReview = {
     draw,
+    // The server link is up again: an error from while it was down is old. Try again.
+    linkUp: () => {
+      for (const l of R.values()) l.termError = null;
+      const r = S.reviews.get(S.tab);
+      if (r && !local(r.id).term) openTerm(r.id);
+    },
     update: (r) => {
       const l = local(r.id);
       // A Refresh can move only the base (after a push): that is a new diff too.
