@@ -217,6 +217,7 @@ impl Remote {
         };
         match linked {
             Ok(c) => {
+                tracing::info!(target: "sb::remote", %host, resumed = c.resumed(), "connected");
                 self.taken.store(false, Ordering::SeqCst);
                 *self.client.lock().unwrap() = Some(Arc::clone(&c));
                 // Under the `down` lock: a link that already went down (a takeover
