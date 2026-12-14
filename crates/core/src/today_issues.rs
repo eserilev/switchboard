@@ -184,7 +184,8 @@ fn issue_item(i: &Issue, ctx: &Ctx, rules: &RepoRules) -> Option<Item> {
     }
     // A report opened in the last few days goes first, whatever else it has: 90 is
     // above any old rule with its severity bonus (45 + 40).
-    let fresh = days(now, i.created) < rules.fresh_days;
+    // Only in a repo of bug reports: a new issue of a code repo is not news.
+    let fresh = rules.kind == "reports" && days(now, i.created) < rules.fresh_days;
     if fresh {
         let what = if sev.is_none() && !rules.severity.is_empty() { ", no severity yet" } else { "" };
         reasons.push(r("fresh", format!("New report{what}, opened {}.", ago(days(now, i.created))), 90, i.created));
@@ -418,6 +419,17 @@ mod tests {
         let mut all = vec![waiting, old, bare, new];
         crate::today::rank(&mut all);
         assert_eq!(all.iter().map(|i| i.number).collect::<Vec<_>>(), vec![2, 3, 5, 4]);
+    }
+
+    #[test]
+    fn a_new_issue_of_a_code_repo_is_not_a_new_report() {
+        let c = TodayCfg::default();
+        let ctx = Ctx { cfg: &c, me: "me".into(), now: NOW };
+        let mut i = issue(7, json!({ "createdAt": at(NOW - 3600) }));
+        i.repo = "sigp/lighthouse".into();
+        let it = issue_items(&[i], &ctx, &mut BTreeSet::new()).into_iter().next().unwrap();
+        assert_ne!(it.section, Section::Fresh);
+        assert!(it.reasons.iter().all(|r| r.rule != "fresh") && it.wide, "{:?}", it.reasons);
     }
 
     #[test]
