@@ -256,9 +256,13 @@
     const meta = [v.login ? `as ${esc(v.login)}` : "", v.refreshing ? "refreshing…" : v.updated ? `updated ${ago(v.updated)}` : ""].filter(Boolean).join(" · ");
     const sections = v.sections.filter((s) => s.items.length).map((s) => `<section class="tdsec"><h2>${esc(s.title)} <span>${s.items.length}</span></h2><div role="listbox" aria-label="${esc(s.title)}">${s.items.map(rowHTML).join("")}</div></section>`).join("");
     const none = Array.isArray(v.picked) && !v.picked.length;
+    const unread = v.unread || [];
     const empty = none ? `<div class="tdall">Today reads only the repos you pick, and you have picked none. <button class="btn" type="button" data-addjob>Pick a repo</button></div>`
       : !v.loaded ? `<div class="tdwait">${v.error ? "" : "Loading what needs you on GitHub…"}</div>`
-      : shown.length ? "" : `<div class="tdall">All done for today.</div>`;
+      : unread.length && !shown.length ? `<div class="tdwait">${v.refreshing ? `Fetching ${esc(unread.join(", "))} from GitHub…` : `${esc(unread.join(", "))} is not fetched yet. <button class="btn" type="button" data-unread>Refresh</button>`}</div>`
+      : shown.length ? "" : v.refreshing ? `<div class="tdwait">Fetching from GitHub…</div>` : `<div class="tdall">All done for today.</div>`;
+    // Rows of other repos show, but this job also waits for a repo it never read.
+    const unreadNote = unread.length && shown.length ? `<div class="tdnote">${v.refreshing ? `Fetching ${esc(unread.join(", "))}…` : `${esc(unread.join(", "))} is not fetched yet.`}</div>` : "";
     const fold = (title, list, hint, back = true) => list.length ? `<details class="tdfold"${load(`open.${title}`) === "1" ? " open" : ""} data-fold="${title}"><summary>${title} (${list.length})</summary>${list.map((i) => `<div class="tdrow small${D.sel === keyOf(i) ? " sel" : ""}" data-k="${esc(keyOf(i))}"><span class="tdname">${ghA(i.url, name(i))}</span><span class="tdline">${lineLinks(i.line, i.repo)}<small>${lineLinks(hint(i), i.repo)}</small></span>${back ? `<button class="linkish" type="button" data-act="back">Bring back</button>` : "<span></span>"}</div>`).join("")}</details>` : "";
     const notes = v.notes || [];
     const status = v.judging ? `<span class="tdbusy">Claude is reading your notes…</span>`
@@ -291,7 +295,7 @@
           ${v.sweeping ? `<p class="tdsweep tdbusy">Claude is checking which rows and tasks are already done…</p>` : v.sweep_note ? `<p class="tdsweep">${esc(v.sweep_note)}</p>` : ""}
           ${v.error ? `<div class="tderr" role="alert">${esc(v.error)}</div>` : ""}
           ${tell}
-          ${sections}${empty}
+          ${unreadNote}${sections}${empty}
           ${fold("Done", v.done, (i) => { const why = v.done_why?.[`${i.repo.toLowerCase()}#${i.number}`]; return why ? `${why} · ${ago(i.done_at)}` : `done ${ago(i.done_at)}`; })}${fold("Later", v.later.filter((i) => !never(i)), (i) => `back ${when(i.later_until)}`)}${fold("Not doing", v.later.filter(never), () => "you marked it Don't do")}${fold("Hidden by your notes", v.hidden || [], (i) => i.claude?.why || "", false)}${notesFold}
         </div>
         <aside class="tdpanel" aria-label="The selected item">${panelHTML(byKey(D.sel))}</aside>
@@ -589,6 +593,7 @@
     const ja = e.target.closest("[data-jact]");
     if (ja) return jobAct(ja.dataset.jact, D.menu);
     if (D.menu) { D.menu = null; draw(); }
+    if (e.target.closest("[data-unread]")) { call("today_refresh").catch(() => {}); D.v.refreshing = true; draw(); return; }
     if (e.target.closest("#tdrefresh")) { call("today_refresh").catch(() => {}); D.v.refreshing = true; draw(); return; }
     if (e.target.closest("#tdsweep")) { call("today_sweep").catch(toast); D.v.sweeping = true; draw(); return; }
     const md = e.target.closest("[data-mode]");

@@ -3109,6 +3109,22 @@
     window.__emit("today", { refreshing: false });
     await upto(() => $(".tdall"));
     check("an empty list says all done", $(".tdall")?.textContent === "All done for today.");
+    // A job whose repo no fetch has read: never "All done" (39.13).
+    window.__today = { ...window.__today, refreshing: true, unread: ["ethereum-bounty/lighthouse"] };
+    window.__emit("today", { refreshing: true });
+    await upto(() => $(".tdwait")?.textContent.includes("Fetching"));
+    check("a repo never fetched says it is being fetched, not all done", !$(".tdall") && $(".tdwait")?.textContent === "Fetching ethereum-bounty/lighthouse from GitHub…", $(".tdwait")?.textContent);
+    window.__today = { ...window.__today, refreshing: false };
+    window.__emit("today", { refreshing: false });
+    await upto(() => $("[data-unread]"));
+    window.__calls.length = 0;
+    $("[data-unread]").click();
+    await wait(30);
+    check("after a fetch that missed it, it offers Refresh", called("today_refresh").length === 1 && !$(".tdall"));
+    window.__today = { ...window.__today, refreshing: true, unread: [] };
+    window.__emit("today", { refreshing: true });
+    await upto(() => $(".tdwait")?.textContent === "Fetching from GitHub…");
+    check("an empty list during a refresh says it is fetching", !$(".tdall") && $(".tdwait")?.textContent === "Fetching from GitHub…");
     window.SB.setTab("board");
     await wait(50);
   }

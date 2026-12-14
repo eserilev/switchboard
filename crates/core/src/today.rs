@@ -533,6 +533,11 @@ pub struct Data {
     /// The PRs of your watch list (39.15), open or not.
     #[serde(default)]
     pub watch: Vec<Pr>,
+    /// The repos of the jobs when this fetch started, in lower case. A job's repo
+    /// that is not here was never fetched: its tab says so, not "All done". Empty
+    /// in a list saved before this field: unknown.
+    #[serde(default)]
+    pub read: Vec<String>,
 }
 
 fn has_label(pr: &Pr, list: &[String]) -> Option<String> {

@@ -3167,6 +3167,7 @@ fresh_days = 3                         # a report opened fewer days ago than thi
 
 - `read` and `scope` belong to the job. `kind` and the label lists belong to the repo, so two jobs that share a repo rank it the same way.
 - `only` (39.3) still limits Everything. A job's own repos are read even when `only` leaves them out: you added that job on purpose.
+- **Not fetched yet:** each fetch records the repos of the jobs when it started (`Data::read`). A job's tab with a repo no fetch has read says "Fetching <repo> from GitHub…" during a refresh, and "<repo> is not fetched yet" with Refresh after one. An empty tab says "All done for today" only when no refresh runs and every repo was read.
 - **Everything** keeps "involves you": your PRs, reviews asked of you, mentions, and now issues assigned to you. The other items of a `scope = "all"` job show only in that job's tab. So Everything does not fill up with 40 reports.
 
 #### 39.13.2 Fetch

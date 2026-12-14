@@ -371,7 +371,11 @@ impl Hub {
         let spawned = std::thread::Builder::new().name("sb-today".into()).spawn(move || {
             let Some(hub) = me.upgrade() else { return };
             let t0 = std::time::Instant::now();
-            let (data, login, err) = hub.today_fetch();
+            let read = job_repos(&hub.config().today);
+            let (mut data, login, err) = hub.today_fetch();
+            if let Some(d) = data.as_mut() {
+                d.read = read;
+            }
             let breaks = match (&data, &login) {
                 (Some(d), Some(m)) => hub.today_breaks(d, m),
                 _ => vec![],
@@ -658,6 +662,13 @@ impl Hub {
             self.today_refresh();
         }
         let (v, mut meta) = self.today_view_of(job);
+        // The repos of this job that no fetch has read yet: the tab says it waits for them.
+        let unread: Vec<String> = {
+            let st = self.today.lock().unwrap();
+            let read = st.data.as_ref().map(|d| d.read.clone()).unwrap_or_default();
+            if read.is_empty() { vec![] } else { self.config().today.job_repos(job).into_iter().filter(|r| !read.contains(r)).collect() }
+        };
+        meta["unread"] = json!(unread);
         let many = v.repos.len() != 1;
         let mut out = serde_json::to_value(&v).map_err(|e| e.to_string())?;
         let (judging, judge_error) = {
@@ -1151,6 +1162,14 @@ impl Hub {
     }
 }
 
+/// Every repo of every job, in lower case and sorted.
+fn job_repos(cfg: &today::TodayCfg) -> Vec<String> {
+    let mut v: Vec<String> = cfg.jobs.values().flat_map(|j| j.repos.iter().map(|r| r.to_lowercase())).collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1269,3 +1288,4 @@ mod tests {
         assert!(cfg.reads("ethereum-bounty/lighthouse") && !cfg.reads("sigp/lighthouse"));
     }
 }
+
