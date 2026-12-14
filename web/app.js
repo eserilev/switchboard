@@ -85,7 +85,11 @@ let OTHER = [];
 // old: the link came up while the answer was on its way, and it would say "connecting".
 let linkNews = 0;
 // Once for each time the link comes up, from the event or from Reconnect.
+// Hide on the banner: it stays hidden for this outage, and shows again after the
+// link was up once. The machine name at the top stays red meanwhile.
+let linkHidden = false;
 function linkChanged() {
+  if (LINK.up) linkHidden = false;
   if (!LINK.up) LINK.synced = false;
   // A phone: the screens of web/m load their own data.
   else if (!LINK.synced) { LINK.synced = true; if (!LINK.phone) { resync(); window.SBReview?.linkUp?.(); } }
@@ -141,7 +145,7 @@ function drawLink() {
     `<div class="note">Switchboard starts again with its newest build. Agents keep running. Review runs stop.</div>`,
   ];
   setHTML($("#hostmenu"), restart.join(""));
-  $("#link").hidden = LINK.up;
+  $("#link").hidden = LINK.up || linkHidden;
   if (LINK.up) return;
   const connecting = LINK.why === "connecting";
   $("#linklocal").hidden = !LINK.both;
@@ -1768,6 +1772,7 @@ listen("link", (e) => {
   if (!LINK.up) $("#toast").hidden = true;
 });
 $("#linkgo").addEventListener("click", reconnect);
+$("#linkx").addEventListener("click", () => { linkHidden = true; drawLink(); });
 // Shows the other machine at once (SPEC 29.13). Both keep running: the window
 // drops what it showed and loads the other one's panes, reviews and tasks.
 async function showMachine(remote) {

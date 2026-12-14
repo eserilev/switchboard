@@ -952,6 +952,8 @@ body.rail-wide .msubs:not([hidden]) { display: flex; flex-direction: column; gap
 #hostmenu .note { padding: 6px 10px 4px; color: var(--muted); font-size: 11px; max-width: 240px; }
 .link { display: flex; align-items: center; gap: 12px; padding: 8px 14px; background: color-mix(in srgb, var(--error) 18%, var(--panel)); border-bottom: 1px solid var(--line); font-size: 13px; }
 .link span { flex: 1; min-width: 0; }
+.linkx { font-size: 18px; line-height: 1; padding: 2px 6px; color: var(--muted); }
+.linkx:hover { color: var(--fg); }
 
 /* ---------- Claude points to the code (SPEC 11.15) ----------
    A place is a dashed card with Claude's number in purple; the current place has a

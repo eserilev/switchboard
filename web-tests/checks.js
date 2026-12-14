@@ -2334,6 +2334,16 @@
     window.__emit("link", { up: false, host: "box", why: "the hub on the server stopped", taken: false, retry: true });
     await wait(30);
     check("a lost link says it reconnects on its own (SPEC 29.12)", $("#linktext").textContent.includes("Reconnecting on its own") && $("#linkgo").textContent === "Reconnect");
+    $("#linkx").click();
+    await wait(10);
+    window.__emit("link", { up: false, host: "box", why: "no answer from the server in 20 s", taken: false, retry: true });
+    await wait(30);
+    check("Hide puts the banner away for this outage, and the host stays marked down", $("#link").hidden && $("#host").classList.contains("down"));
+    window.__emit("link", { up: true, host: "box" });
+    await wait(30);
+    window.__emit("link", { up: false, host: "box", why: "the hub on the server stopped", taken: false, retry: true });
+    await wait(30);
+    check("the next outage shows the banner again", !$("#link").hidden);
     {
       // Restart (SPEC 29.12): the hub on the server, or this app.
       $("#host").click();
