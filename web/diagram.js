@@ -112,8 +112,17 @@
   // The HTML for one diagram. A drawn one comes back at once; a new one is a
   // placeholder that shows its source until draw() runs. With `play`, a player.
   // Each has an Expand button for the full view, as the code on the phone has.
+  // A first line `%%sb-cap <text>` is a caption, such as "Before" or "After"
+  // (Mermaid reads `%%` as a comment); it shows above the diagram.
+  const CAP = "%%sb-cap ";
   function html(src, play, title) {
-    const full = String(src ?? "").trim();
+    let full = String(src ?? "").trim();
+    if (full.startsWith(CAP)) {
+      const nl = full.indexOf("\n");
+      const cap = (nl < 0 ? full : full.slice(0, nl)).slice(CAP.length).trim();
+      full = nl < 0 ? "" : full.slice(nl + 1).trim();
+      return `<div class="dcap">${esc(cap)}</div>${html(full, play, title || cap)}`;
+    }
     if (full.startsWith(TL)) return tlHtml(full, title);
     if (full.startsWith(TREE)) return treeHtml(full, title);
     let p = play?.steps ? play : byFull.get(full);
@@ -622,14 +631,19 @@
 
   // The text of a step with its diagram: the hub builds `mermaid` from the step's
   // `diagram` (SPEC 11.18), and `mermaid_play` for one that plays. It goes after the
-  // first paragraph, the opening sentence.
-  function place(what, mermaid, play) {
+  // first paragraph, the opening sentence. With `before` (the same picture before the
+  // PR, from `diagram_before`), two diagrams go there: Before, then After.
+  function place(what, mermaid, play, before, beforePlay) {
     const w = String(what ?? "");
     if (!mermaid) return w;
-    if (play?.steps) byFull.set(String(mermaid).trim(), play);
-    const fence = "```mermaid\n" + String(mermaid).trim() + "\n```";
+    const fence = (src, p, cap) => {
+      const s = String(src).trim();
+      if (p?.steps) byFull.set(s, p);
+      return "```mermaid\n" + (cap ? `${CAP}${cap}\n` : "") + s + "\n```";
+    };
+    const block = before ? `${fence(before, beforePlay, "Before")}\n\n${fence(mermaid, play, "After")}` : fence(mermaid, play);
     const at = w.indexOf("\n\n");
-    return at < 0 ? (w ? `${w}\n\n${fence}` : fence) : `${w.slice(0, at)}\n\n${fence}${w.slice(at)}`;
+    return at < 0 ? (w ? `${w}\n\n${block}` : block) : `${w.slice(0, at)}\n\n${block}${w.slice(at)}`;
   }
 
   // The diagrams the Ask pane drew (`diagram_show`) for a step: those for this step

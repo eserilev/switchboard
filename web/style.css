@@ -754,6 +754,7 @@ figure.diagram.tree { text-align: left; }
 .trkey.st-invalid .trsw { border: 1.5px dashed #e5928a; }
 .trkey.st-attacker .trsw { border: 2px solid #e5928a; }
 section.drawn { margin: 12px 0; }
+.dcap { font: 600 12px/1.4 var(--body); color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 10px 0 4px; }
 section.drawn .dlabel { font: 600 12px/1.4 var(--body); color: var(--claude-fg); margin-bottom: 2px; }
 /* The phone: its own Claude colour, and buttons big enough for a thumb. */
 .m section.drawn .dlabel { color: var(--claude); font: 600 13px/1.4 var(--sans); }

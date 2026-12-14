@@ -520,7 +520,11 @@
     // The hub's diagram of the step (SPEC 11.18) comes right after the first paragraph.
     const w = $("#rguide .what");
     const kids = w ? [...w.children] : [];
-    check("the hub's diagram of a step shows after its first paragraph", kids[0]?.tagName === "P" && kids[1]?.matches("figure.diagram") && kids[1].textContent.includes("b_B --> b_A"), kids.map((k) => k.tagName).join());
+    // With a diagram of before the PR, two show there: Before, then After, each with its caption.
+    check("the hub's diagrams of a step show after its first paragraph: Before, then After", kids[0]?.tagName === "P"
+      && kids[1]?.matches(".dcap") && kids[1].textContent === "Before" && kids[2]?.matches("figure.diagram") && kids[2].textContent.includes("b_X --> b_A")
+      && kids[3]?.matches(".dcap") && kids[3].textContent === "After" && kids[4]?.matches("figure.diagram") && kids[4].textContent.includes("b_B --> b_A") && !kids[4].textContent.includes("sb-cap"),
+      kids.map((k) => `${k.tagName}.${k.className}`).join());
     check("a mermaid block in the guide is a diagram, and its source stays text", !!f && f.textContent.includes("flowchart LR") && !f.querySelector("img") && !window.__xss, f?.outerHTML || $("#rguide .what")?.innerHTML);
   }
   // Why, Claude's answers to the checks, and Claude's take (SPEC 11.12).

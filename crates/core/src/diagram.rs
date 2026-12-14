@@ -98,9 +98,10 @@ pub fn play(d: &Value) -> Option<Value> {
     (steps.len() > 1).then(|| json!({"steps": steps.len(), "notes": notes, "boxes": boxes}))
 }
 
-/// Draws the diagram of each step into its `mermaid` field. A step with a bad
-/// diagram loses `diagram` and `mermaid`; the problems come back, one line each.
-/// The agent never sets `mermaid` itself.
+/// Draws the diagram of each step into its `mermaid` field, and its `diagram_before`
+/// (the same thing before the PR) into `mermaid_before`. A step with a bad diagram
+/// loses it and its drawing; the problems come back, one line each. The agent never
+/// sets `mermaid` or `mermaid_before` itself.
 pub fn apply(guide: &mut Value) -> Vec<String> {
     let mut errs = vec![];
     let Some(steps) = guide.get_mut("steps").and_then(Value::as_array_mut) else {
@@ -108,25 +109,32 @@ pub fn apply(guide: &mut Value) -> Vec<String> {
     };
     for (i, s) in steps.iter_mut().enumerate() {
         let Some(obj) = s.as_object_mut() else { continue };
-        obj.remove("mermaid");
-        obj.remove("mermaid_play");
-        let Some(d) = obj.get("diagram").cloned() else { continue };
-        if d.is_null() {
-            obj.remove("diagram");
-            continue;
-        }
         let name = obj.get("id").and_then(Value::as_str).map(|id| format!("step {id}")).unwrap_or(format!("step {i}"));
-        match render(&d) {
-            Ok(m) => {
-                obj.insert("mermaid".into(), Value::String(m));
-                if let Some(p) = play(&d) {
-                    obj.insert("mermaid_play".into(), p);
+        for (field, out) in [("diagram", "mermaid"), ("diagram_before", "mermaid_before")] {
+            let play_key = format!("{out}_play");
+            obj.remove(out);
+            obj.remove(&play_key);
+            let Some(d) = obj.get(field).cloned() else { continue };
+            if d.is_null() {
+                obj.remove(field);
+                continue;
+            }
+            match render(&d) {
+                Ok(m) => {
+                    obj.insert(out.into(), Value::String(m));
+                    if let Some(p) = play(&d) {
+                        obj.insert(play_key, p);
+                    }
+                }
+                Err(list) => {
+                    obj.remove(field);
+                    errs.extend(list.into_iter().map(|e| format!("{name} {field}: {e}")));
                 }
             }
-            Err(list) => {
-                obj.remove("diagram");
-                errs.extend(list.into_iter().map(|e| format!("{name} diagram: {e}")));
-            }
+        }
+        // A before with no after is not a pair: it goes.
+        if !obj.contains_key("mermaid") && obj.remove("mermaid_before").is_some() {
+            obj.remove("mermaid_before_play");
         }
     }
     errs
@@ -920,6 +928,24 @@ mod tests {
         assert!(g["steps"][2].get("mermaid").is_none(), "only the hub sets mermaid");
         assert_eq!(errs.len(), 1);
         assert!(errs[0].starts_with("step s2 diagram: `kind` must be one of"));
+    }
+
+    #[test]
+    fn a_step_can_draw_before_and_after_apart() {
+        let flow = examples()[1].clone();
+        let mut g = json!({"steps": [
+            {"id": "s1", "title": "t", "diagram": flow.clone(), "diagram_before": flow.clone(), "mermaid_before": "graph TD; evil"},
+            {"id": "s2", "title": "t", "diagram_before": flow.clone()},
+            {"id": "s3", "title": "t", "diagram": flow.clone(), "diagram_before": {"kind": "pie"}}
+        ]});
+        let errs = apply(&mut g);
+        let s1 = &g["steps"][0];
+        assert!(s1["mermaid_before"].as_str().unwrap().starts_with("sequenceDiagram"));
+        assert_eq!(s1["mermaid_before_play"], s1["mermaid_play"]);
+        assert!(g["steps"][1].get("mermaid_before").is_none(), "a before needs an after");
+        assert!(g["steps"][2].get("mermaid").is_some() && g["steps"][2].get("mermaid_before").is_none());
+        assert_eq!(errs.len(), 1);
+        assert!(errs[0].starts_with("step s3 diagram_before: `kind` must be one of"), "{errs:?}");
     }
 
     #[test]

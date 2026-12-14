@@ -1871,8 +1871,8 @@ impl Hub {
             }
         }
         let mut guide = normalize(guide)?;
-        // Only the changed step's diagram must pass; a bad one elsewhere goes.
-        let mine = format!("step {step} diagram:");
+        // Only the changed step's diagrams must pass; a bad one elsewhere goes.
+        let mine = format!("step {step} diagram");
         let drawn: Vec<String> = crate::diagram::apply(&mut guide).into_iter().filter(|e| e.starts_with(&mine)).collect();
         if !drawn.is_empty() {
             return Err(drawn.join("\n"));
