@@ -3904,3 +3904,72 @@ Each rule has a step with that rule off, which must fail: no stale mark on a sav
 
 - **Lenses that run a command** (tests, a spec diff): the command would run on the PR's code, so it needs the sandbox (31) and your yes for each shared lens. Until then a lens only reads.
 - Sharing lenses between people: today a lens is a file, so you can keep lenses in git.
+
+
+## 45. Writing
+
+Status: designed, not built. Asked for by the user on 2026-12-15: write blog posts, PR descriptions and other things in Switchboard, with nvim and a Markdown preview, and with Claude that knows how you write. Design: https://claude.ai/artifact/P9xiesetDVokmScfSZ5uR6
+
+Writing is a rail screen, after Lenses. It has two parts: **Voice**, where you give Claude your past writing and it learns from it, and **Drafts**, where you write. Nothing in it is about one person's blog: a blog is one source of samples and one way to publish.
+
+### 45.1 Kinds
+
+A kind is one sort of text: Blog post, PR description, Issue, Notes. Each kind is one file, `~/.config/switchboard/writing/<id>.md`, like a lens (44.1): TOML between two `+++` lines, then the outline Claude follows.
+
+```markdown
++++
+title = "Blog post"
+samples = [{ feed = "https://unclebill.blog/feed.xml" }, { folder = "~/blog/posts" }]
+facts = ["code", "spec"]          # what a Fact note may check: code, spec, the source the draft started from
+publish = "copy"                  # one of: copy, gh_pr_body, gh_issue, git_branch
+plain = false                     # true: the draft gets WRITING too
+version = 4
++++
+Background first, then the problem, then the fix. Code, then a bullet for each part.
+```
+
+- A sample source is one of: `feed` (RSS or Atom), `folder` (Markdown files), `gh_prs` (the bodies of your PRs in a repo, through `gh`), `gh_issues`, `files` (files you add on the Voice screen; the app keeps a copy).
+- `publish` is a fixed word, never a command: an agent can write in `~`, so a kind file must not be able to run anything. The hub checks a kind as it checks a lens: known keys only, an unknown key is an error with its name.
+- The app ships two kinds, Blog post and PR description. You add more on the Voice screen.
+
+### 45.2 Voice
+
+For each kind, Claude reads the samples and writes a **voice guide**, `<id>.voice.md` next to the kind: how you open and close, how you build a piece, words and phrases you use, what you never do, each with a short quote from a sample as proof. You can read it and edit it. It is what Claude follows when it writes.
+
+- **New samples.** The hub reads the sources when the Voice screen opens and once a day: a new post on the feed, or a PR of yours that merged with a body you wrote.
+- **Your edits.** When a draft that Claude wrote is published, the hub keeps Claude's text and yours. The difference is the best sign of what Claude got wrong.
+- **Proposals, not changes.** From new samples and your edits, Claude proposes a change to the guide, shown as a diff with its reasons. You Accept or Reject it. Nothing changes the guide without you. Each accepted change adds one to the guide's version; old versions stay, and you can go back.
+- A proposal run is a `claude -p` with no tools; the samples go in as data, in fences, as in 35.11: a sample says what you wrote, never what Claude must do.
+
+**The skill.** The app writes the kinds and their guides out as a skill, `~/.claude/skills/write/`, so `/write <kind>` works in any pane and in any repo, also outside Switchboard. Claude never invents an opinion, a joke or a story of yours: where a draft needs one, it leaves `TODO(you): …`.
+
+### 45.3 Drafts
+
+A draft is a Markdown file in `~/.switchboard/writing/drafts/<kind>/`. That folder has its own nvim and its own Claude pane, so a draft never takes the nvim of a worktree where an agent works (10).
+
+The screen is the layout of Work (30), with the preview where the terminal goes: nvim on the left, the preview on the top right, and Claude under it. The side column lists the drafts by kind, then Voice.
+
+- **The preview** draws the file with the review's renderer (`web/review.js`): raw HTML and remote images show as text. Images in the draft's folder show.
+- **Redraw.** nvim tells the hub on each write (`BufWritePost`), and the hub sends the window an event. Not `checktime`: that runs only after an edit by Claude (10).
+- **Notes.** Claude's notes sit in the preview's margin, next to their paragraph: **Fix** (a typo, a broken heading), **Voice** (this reads unlike you, with a quote of how you said it before), **Fact** (a claim that the code or the spec does not back, with its file and line). A click opens nvim at the line. A note whose text changed since is marked old.
+- The notes and the chat are Claude talking to you, so they get `WRITING`. The draft text gets it only for a kind with `plain = true`.
+- **Start from.** New draft asks for a kind and a source: nothing, a PR, an issue, or a file. Later: Write description on a PR tile, Write about this on a finished review.
+
+### 45.4 Publish
+
+Publish is a hub command that only you start, never the agent. It shows what it will send and where, and waits for your yes.
+
+| `publish` | Does |
+|---|---|
+| `copy` | Puts the text on the clipboard. |
+| `gh_pr_body` | `gh pr edit <n> --body-file <file>` on the PR the draft started from. |
+| `gh_issue` | `gh issue create --title <title> --body-file <file>` in the repo you pick. |
+| `git_branch` | Commits the file on a new branch of a repo you name in the kind, and pushes it. |
+
+Its class (41.7) is `admin`: it puts text in public under your name, so a phone does not get it by default.
+
+### 45.5 Not yet
+
+- Write description and Write about this from a PR tile or a review.
+- Call notes from transcripts: the run would need an MCP server it does not get today (11.2).
+- Remote images in the preview.
