@@ -2420,16 +2420,17 @@
       check("and unfolds them", !$("#machines").hidden && $("#mtoggle").getAttribute("aria-expanded") === "true");
       check("a lost link offers this computer", !$("#linklocal").hidden);
       const restarts = called("app_restart").length;
-      window.__other = [{ id: "p9", lamp: "needs", unseen: true }];
+      const waits = (list) => list.filter((p) => p.unseen && ["needs", "limit", "error", "turn"].includes(p.lamp)).length;
+      const there = waits(window.SB.S.panes);
       $("#linklocal").click();
       await wait(100);
       let m = called("machine_show");
       check("Use this computer shows this computer's agents, with no restart", m.length === 1 && m[0][1].remote === false && called("app_restart").length === restarts && !window.SB.LINK.remote, JSON.stringify(m));
       check("the banner goes, and the board loads this computer's panes", $("#link").hidden && rows()[0].getAttribute("aria-pressed") === "true" && called("panes").length > 0);
-      check("the server's row counts the agents that wait on you there", rows()[1].querySelector(".mn")?.textContent === "1", $("#machines").innerHTML);
-      window.__emit("other_pane", { id: "p8", lamp: "turn", unseen: true });
+      check("the server's row counts the agents that wait on you there", there > 0 && rows()[1].querySelector(".mn")?.textContent === String(there), $("#machines").innerHTML);
+      window.__emit("other_pane", { ...structuredClone(window.__data.panes[0]), id: "px1", title: "from the news", lamp: "turn", unseen: true });
       await wait(20);
-      check("the other machine's panes update its count", rows()[1].querySelector(".mn")?.textContent === "2");
+      check("the other machine's panes update its count", rows()[1].querySelector(".mn")?.textContent === String(there + 1));
       rows()[0].click();
       await wait(10);
       check("a click on the machine shown goes to the Board", window.SB.S.tab === "board" && called("machine_show").length === 1);
@@ -2438,9 +2439,56 @@
       await wait(100);
       m = called("machine_show");
       check("a click on the server shows it again", m.length === 2 && m[1][1].remote === true && window.SB.LINK.remote && rows()[1].getAttribute("aria-pressed") === "true" && $("#link").hidden);
+      check("the news of the server from before the switch is on its board", window.SB.S.panes.some((p) => p.id === "px1") && !!$('#board .pane[data-id="px1"]'));
+      {
+        // A switch loads nothing: the window has both machines (SPEC 29.13).
+        const LOADS = ["settings", "connections", "panes", "reviews", "tasks", "machine_other"];
+        const since = (n) => window.__calls.slice(n).map((c) => c[0]);
+        const mac = window.SB.S.reviews;
+        await window.SB.expand("p1");
+        await wait(60);
+        window.__emit("pane_output", { pane: "p1", data: btoa("\r\nlast words here") });
+        await wait(120);
+        let n = window.__calls.length;
+        rows()[0].click();
+        await wait(60);
+        check("a switch loads nothing from the machine left or the machine shown", !since(n).some((c) => LOADS.includes(c)) && !window.SB.LINK.remote, since(n).join());
+        check("the collapse of the old machine's pane goes out before the switch", since(n).indexOf("pane_collapse") >= 0 && since(n).indexOf("pane_collapse") < since(n).indexOf("machine_show"), since(n).join());
+        const rv = [...mac.values()][0];
+        window.__emit("other_review", { ...structuredClone(rv), id: "rNews", title: "came while away" });
+        window.__emit("other_review_closed", "nope");
+        window.__emit("other_tasks", { sprints: [], tasks: [{ id: "tn", title: "task while away", status: "todo", rank: 1, notes: "", sprint: null }] });
+        // An answer of the old machine that comes after the switch is dropped.
+        let free;
+        window.__hold = { panes: () => new Promise((r) => (free = r)) };
+        const late = window.SB.refreshPanes();
+        await wait(10);
+        const real = window.__data.panes;
+        window.__data.panes = [];
+        // The server is far: its screen takes a while. The last picture shows meanwhile.
+        window.__hold.pane_expand = () => wait(150);
+        n = window.__calls.length;
+        rows()[1].click();
+        await wait(60);
+        check("the switch back shows the board at once", !since(n).some((c) => LOADS.includes(c)) && !!$('#board .pane[data-id="px1"]'), since(n).join());
+        check("a review and a task that came while away are there", window.SB.S.reviews.has("rNews") && window.SBTasks.kept().tasks.some((t) => t.id === "tn"));
+        check("the pane you had open opens again", window.SB.S.live === "p1" && !$("#live").hidden, window.SB.S.live);
+        check("its last picture shows while its screen is on the way", !!$("#term .frame"));
+        free();
+        await late;
+        check("a late answer of the other machine changes nothing", window.SB.S.panes.some((p) => p.id === "px1"));
+        await wait(400);
+        check("the real screen takes the place of the picture", !$("#term .frame"));
+        window.__hold = null;
+        window.__data.panes = real;
+        window.SB.collapse();
+      }
       window.__other = null;
       window.__emit("link", { up: true, host: "box" });
       await wait(200);
+      await window.SB.refreshPanes();
+      await window.SB.refreshReviews();
+      await window.SBTasks.refresh();
     }
     {
       // Handover (SPEC 38): an agent on the server continues on this computer.

@@ -18,10 +18,16 @@ struct AppSink {
     handle: AppHandle,
     /// The machine of this sink: true for the server.
     remote: bool,
-    /// The machine the window shows (SPEC 29.13). News of the other one does not
-    /// reach the window, but its panes do, as `other_pane(s)`, for the counts in the rail.
+    /// The machine the window shows (SPEC 29.13). News of the other one reaches the
+    /// window as `other_...` (see [`KEPT`]), so a switch to it loads nothing.
     on_remote: Arc<AtomicBool>,
 }
+
+/// The news that the window keeps of the machine it does not show: what its board,
+/// its reviews and its tasks are made of.
+const KEPT: &[&str] = &["pane", "panes", "connections", "review", "review_closed", "tasks"];
+/// What the window can ask of that machine: the same things, whole. Only reads.
+const KEPT_READS: &[&str] = &["settings", "connections", "panes", "reviews", "tasks"];
 
 impl Sink for AppSink {
     fn emit(&self, event: &str, payload: Value) {
@@ -30,7 +36,7 @@ impl Sink for AppSink {
         }
         if self.shown() || event == "clip" {
             let _ = self.handle.emit(event, payload);
-        } else if event == "pane" || event == "panes" {
+        } else if KEPT.contains(&event) {
             let _ = self.handle.emit(&format!("other_{event}"), payload);
         }
     }
@@ -273,6 +279,16 @@ impl Remote {
             None => Err("the link to the server is down".into()),
         }
     }
+
+    /// A command of the window on the server.
+    fn ask(&self, cmd: &str, args: Value) -> Res<Value> {
+        let mut v = self.call(cmd, args)?;
+        // The keys are of this computer.
+        if cmd == "settings" {
+            v["leader"] = json!(self.leader);
+        }
+        Ok(v)
+    }
 }
 
 /// A command that started. A remote one waits for its answer.
@@ -300,14 +316,18 @@ impl Backend {
         Ok(())
     }
 
-    /// The panes of the machine the window does not show, for the counts in the rail.
-    fn other_panes(&self) -> Value {
-        let out = if self.shown_remote().is_some() {
-            self.local.as_ref().map(|h| dispatch::dispatch(h, "panes", &json!({})))
-        } else {
-            self.remote.as_ref().filter(|r| r.is_up()).map(|r| r.call("panes", json!({})))
-        };
-        out.and_then(Result::ok).unwrap_or_else(|| json!([]))
+    /// One read of the machine the window does not show.
+    fn other(&self, cmd: &str) -> Res<Value> {
+        if !KEPT_READS.contains(&cmd) {
+            return Err(format!("{cmd} does not run on the other machine"));
+        }
+        if self.shown_remote().is_some() {
+            return self.local.as_ref().map_or(Err("no hub".into()), |h| dispatch::dispatch(h, cmd, &json!({})));
+        }
+        match self.remote.as_ref().filter(|r| r.is_up()) {
+            Some(r) => r.ask(cmd, json!({})),
+            None => Err("the link to the server is down".into()),
+        }
     }
 
     /// Starts one command without a wait for a remote answer, so the next one can
@@ -332,14 +352,7 @@ impl Backend {
         match (self.shown_remote(), &self.local) {
             (None, Some(hub)) => dispatch::dispatch(hub, cmd, &args),
             (None, None) => Err("no hub".into()),
-            (Some(r), _) => {
-                let mut v = r.call(cmd, args)?;
-                // The keys are of this computer.
-                if cmd == "settings" {
-                    v["leader"] = json!(r.leader);
-                }
-                Ok(v)
-            }
+            (Some(r), _) => r.ask(cmd, args),
         }
     }
 
@@ -398,6 +411,9 @@ async fn run(name: String, backend: Arc<Backend>, args: Value) -> Res<Value> {
 type Job = (String, Value, tauri::ipc::InvokeResolver<tauri::Wry>);
 struct Lane(mpsc::Sender<Job>);
 
+/// A size and a collapse have no answer to wait for: the window goes on as soon as
+/// they are in the link. Their errors go to the log.
+///
 /// Keys with a number `ack` get their answer as soon as they are in the link, so the
 /// window sends the next ones with no wait for the round trip. The event `key_ack`
 /// says later that the server has them (SPEC 29.15).
@@ -410,13 +426,15 @@ fn lane(app: tauri::AppHandle, backend: Arc<Backend>, jobs: mpsc::Receiver<Job>)
                 note(&name, t0, &out);
                 resolver.respond(out.map_err(Into::into));
             }
-            Pending::Wait(rx) if ack.is_some() => {
+            Pending::Wait(rx) if ack.is_some() || name == "pane_resize" || name == "pane_collapse" => {
                 resolver.resolve(Value::Null);
                 let app = app.clone();
                 tauri::async_runtime::spawn_blocking(move || {
                     let out = rx.recv().unwrap_or_else(|_| Err("the link to the server is down".into()));
                     note(&name, t0, &out);
-                    let _ = app.emit("key_ack", json!({ "n": ack, "ok": out.is_ok() }));
+                    if ack.is_some() {
+                        let _ = app.emit("key_ack", json!({ "n": ack, "ok": out.is_ok() }));
+                    }
                 });
             }
             Pending::Wait(rx) => {
@@ -716,9 +734,12 @@ fn handle(invoke: tauri::ipc::Invoke) -> bool {
                 Err(e) => invoke.resolver.reject(e),
             }
         }
-        "machine_other" => invoke.resolver.respond_async(async move {
-            tauri::async_runtime::spawn_blocking(move || backend.other_panes()).await.map_err(|e| e.to_string().into())
-        }),
+        "machine_other" => {
+            let what = text("what");
+            invoke.resolver.respond_async(async move {
+                tauri::async_runtime::spawn_blocking(move || backend.other(&what)).await.map_err(|e| e.to_string()).and_then(|r| r).map_err(Into::into)
+            });
+        }
         // Restart (SPEC 29.12). `hub`: the hub on the server starts again with its
         // newest build, and the link comes back on its own. Else this app restarts;
         // a hub here restarts with it. Agents keep running in tmux.

@@ -11,7 +11,8 @@
     setHTML(el, html);
     return true;
   };
-  const R = new Map(); // review id -> { cur, anchor, term (the Claude pane), diff: Map(step -> view) }
+  let R = new Map(); // review id -> { cur, anchor, term (the Claude pane), diff: Map(step -> view) }
+  const RS = new Map(); // the R of the machine that does not show
   // Your place in each review survives a restart: the step, Guide or Files, the file.
   const placeKey = (id) => `sb.review.place.${id}`;
   const loadPlace = (id) => { try { return JSON.parse(localStorage.getItem(placeKey(id)) || "{}"); } catch (_) { return {}; } };
@@ -1988,6 +1989,11 @@
 
   window.SBReview = {
     draw,
+    // The window shows the other machine: its reviews have their own places and panes.
+    machine: (remote) => {
+      RS.set(!remote, R);
+      R = RS.get(remote) || new Map();
+    },
     // The server link is up again: an error from while it was down is old. Try again.
     linkUp: () => {
       for (const l of R.values()) l.termError = null;

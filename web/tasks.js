@@ -403,14 +403,16 @@
   // ---------- changes ----------
 
   async function refresh() {
+    const { remote } = window.SB.LINK;
     try {
       const v = await invoke("tasks");
-      setData(v);
+      if (remote === window.SB.LINK.remote) setData(v);
     } catch (e) {
       toast(e);
     }
   }
 
+  let kept = null; // the last answer, for a switch to the other machine and back
   function setData(v) {
     const norm = (t) => Object.assign(t, { tags: t.tags || [], links: t.links || [], points: t.points ?? null });
     T.sprints = v.sprints;
@@ -421,6 +423,7 @@
     T.burn = v.burn || [];
     T.merged = v.merged || [];
     T.loaded = true;
+    kept = v;
     window.SB.drawBoard();
     if (T.sel && !task(T.sel)) T.sel = null;
     if (T.focus && !task(T.focus)) T.focus = null;
@@ -915,6 +918,13 @@
   window.SBTasks = {
     // After a reconnect to a remote hub (SPEC 29).
     refresh,
+    // The other machine's tasks take the place of these (SPEC 29.13).
+    kept: () => kept,
+    machine: (v) => {
+      T.sel = T.focus = null;
+      if (v) setData(v);
+      else refresh();
+    },
     draw: () => {
       // The repo list loads with the launcher too; the panel needs it first here.
       if (!S.repos.length) invoke("repos").then((r) => { S.repos = r; if (T.sel) draw(); }).catch(() => {});

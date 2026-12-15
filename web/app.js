@@ -80,7 +80,13 @@ const call = (cmd, args) => invoke(cmd, args).catch((e) => { log("warn", cmd, "f
 // says which one the window shows, and `box` is the server link's own state.
 const LINK = { remote: false, up: true, host: "", why: null, taken: false, synced: true, both: false, here: "", box: null };
 // The panes of the machine the window does not show, for the counts in the rail.
-let OTHER = [];
+// The machine the window does not show (SPEC 29.13), kept up to date by its news, so a
+// switch to it loads nothing. `loaded`: it has all of it. `live`: its pane on the board.
+const nothing = () => ({ loaded: false, panes: [], reviews: new Map(), settings: null, conn: null, tasks: null, today: null, repos: [], live: null, focus: null });
+let OTHER = nothing();
+// The number of the switch. An answer from before the last switch is of the other machine.
+let machineNo = 0;
+const stay = () => { const n = machineNo; return () => n === machineNo; };
 // The count of `link` events. A `link_state` answer that a newer event passed is
 // old: the link came up while the answer was on its way, and it would say "connecting".
 let linkNews = 0;
@@ -116,8 +122,8 @@ function drawMachines() {
   if (!on) return;
   const box = LINK.box || {};
   const rows = [
-    { remote: false, name: LINK.here || "here", up: true, n: LINK.remote ? waitsOn(OTHER) : waitsOn(S.panes), tip: "This computer" },
-    { remote: true, name: machineName(box.host), up: !!box.up, n: LINK.remote ? waitsOn(S.panes) : waitsOn(OTHER), tip: box.host || "" },
+    { remote: false, name: LINK.here || "here", up: true, n: LINK.remote ? waitsOn(OTHER.panes) : waitsOn(S.panes), tip: "This computer" },
+    { remote: true, name: machineName(box.host), up: !!box.up, n: LINK.remote ? waitsOn(S.panes) : waitsOn(OTHER.panes), tip: box.host || "" },
   ];
   setHTML($("#machines"), rows.map((m) => {
     const shown = m.remote === !!LINK.remote;
@@ -175,13 +181,11 @@ async function reconnect() {
 async function resync() {
   const live = S.live;
   const host = S.termHost;
+  const same = stay();
   if (live) collapse();
   try {
-    S.settings = await invoke("settings");
-    S.conn = await invoke("connections");
-    drawConn();
-    await refreshPanes();
-    await refreshReviews();
+    await loadAll();
+    if (!same()) return;
     window.SBTasks?.refresh();
     // Today's answer can be lost with the link: ask again, so it never stays on "refreshing…".
     if (window.SBToday?.D.v) window.SBToday.refresh();
@@ -196,6 +200,17 @@ async function resync() {
   } catch (e) {
     log("warn", "resync failed:", e);
   }
+}
+
+// The state of the machine shown, all at once: one round trip to a server.
+async function loadAll() {
+  const same = stay();
+  const [settings, conn] = await Promise.all([invoke("settings"), invoke("connections"), refreshPanes(), refreshReviews()]);
+  if (!same()) return;
+  S.settings = settings;
+  S.conn = conn;
+  drawConn();
+  drawBoard();
 }
 
 // ---------- tabs ----------
@@ -920,6 +935,33 @@ function parkLive() {
   if (live.parentElement !== $("#view-board")) $("#bhead").after(live);
 }
 
+// The last picture of each pane that was open. It shows until the hub sends the
+// screen, so a pane on a server far away opens with no empty terminal.
+const frames = new Map();
+const frameKey = (id) => `${!!LINK.remote} ${id}`;
+function keepFrame() {
+  const rows = $("#term .xterm-rows");
+  if (!S.live || !drawn || !rows) return;
+  const key = frameKey(S.live);
+  frames.delete(key);
+  frames.set(key, rows.cloneNode(true));
+  if (frames.size > 16) frames.delete(frames.keys().next().value);
+}
+// Returns what takes the picture away, once the terminal has drawn the real screen.
+function showFrame(id) {
+  $("#term .frame")?.remove();
+  const el = frames.get(frameKey(id));
+  if (!el) return () => {};
+  el.classList.add("frame");
+  el.setAttribute("aria-hidden", "true");
+  $("#term .xterm-screen").appendChild(el);
+  return () => {
+    const done = () => { draw.dispose(); clearTimeout(late); el.remove(); };
+    const draw = term.onRender(done);
+    const late = setTimeout(done, 150);
+  };
+}
+
 // Shows a pane in the live terminal. With `host`, the terminal moves into that
 // element of the current review tab; without it, the board shows.
 async function expand(id, host) {
@@ -941,6 +983,7 @@ async function expand(id, host) {
     S.boardLive = id;
     if (S.tab !== "board") setTab("board", true);
   }
+  keepFrame();
   S.live = id;
   S.focus = id;
   const seq = ++expandSeq;
@@ -954,31 +997,36 @@ async function expand(id, host) {
   fit.fit();
   term.reset();
   keys.reset();
+  const frame = showFrame(id);
   try {
     await invoke("pane_resize", { cols: term.cols, rows: term.rows });
     const screen = await invoke("pane_expand", { id });
-    if (S.live !== id || seq !== expandSeq) return;
+    if (S.live !== id || seq !== expandSeq) return frame();
     term.write(bytes(screen));
     held.splice(0).forEach((b) => term.write(b));
+    term.write("", frame);
     drawn = true;
     term.focus();
     if (!host || S.termHost === "work") window.SBParts?.afterExpand(id);
     log("info", "expanded", id, "cols", term.cols, "rows", term.rows, "focus in terminal:", document.activeElement === term.textarea);
   } catch (e) {
+    frame();
     if (seq !== expandSeq) return;
     toast(e);
     collapse();
   }
 }
 
+let collapsed = null; // the last collapse on its way to the hub
 // `keep`: a tab change took the terminal, so the board keeps its pane for later.
 function collapse(keep) {
   const was = S.live;
+  keepFrame();
   S.live = null;
   if (!keep && !S.termHost) S.boardLive = null;
   window.SBParts?.reset();
   $("#live").hidden = true;
-  invoke("pane_collapse").catch(() => {});
+  collapsed = invoke("pane_collapse").catch(() => {});
   drawBoardNow();
   if (S.termHost === "work") window.SBWork?.collapsed();
   else if (S.termHost) window.SBReview?.termWait(S.termHost);
@@ -1668,7 +1716,10 @@ $("#ssave").addEventListener("click", async () => {
 // ---------- data ----------
 
 async function refreshPanes() {
-  S.panes = await invoke("panes");
+  const same = stay();
+  const list = await invoke("panes");
+  if (!same()) return;
+  S.panes = list;
   if (S.live && !paneById(S.live)) collapse();
   drawBoard();
 }
@@ -1682,7 +1733,9 @@ function refreshRepos() {
   loadRepos();
 }
 function loadRepos() {
+  const same = stay();
   invoke("repos").then((r) => {
+    if (!same()) return;
     // Only a new or a gone repo redraws: a redraw resets the launcher's choice.
     const paths = (list) => list.map((x) => x.path).join("\n");
     if (paths(r) === paths(S.repos)) return;
@@ -1694,7 +1747,9 @@ function loadRepos() {
 window.addEventListener("focus", refreshRepos);
 
 async function refreshReviews() {
+  const same = stay();
   const list = await invoke("reviews");
+  if (!same()) return;
   S.reviews = new Map(list.map((r) => [r.id, r]));
   drawTabs();
   // The Claude panes of the reviews leave the board.
@@ -1748,49 +1803,77 @@ listen("link", (e) => {
 });
 $("#linkgo").addEventListener("click", reconnect);
 $("#linkx").addEventListener("click", () => { linkHidden = true; drawLink(); });
-// Shows the other machine at once (SPEC 29.13). Both keep running: the window
-// drops what it showed and loads the other one's panes, reviews and tasks.
+// Shows the other machine at once (SPEC 29.13). Both keep running, and the window
+// keeps both: this one changes places with OTHER.
 async function showMachine(remote) {
   $("#hostmenu").hidden = true;
   if (remote === !!LINK.remote) return;
+  const live = S.termHost ? S.boardLive : S.live || S.boardLive;
+  const focus = S.focus;
   if (S.live) collapse();
   let st;
   try {
+    // The size and the collapse of the old machine go out before the switch.
+    await collapsed;
     st = await invoke("machine_show", { remote });
   } catch (e) {
     return toast(e);
   }
   linkNews++;
+  machineNo++;
   Object.assign(LINK, { why: null, taken: false, retry: false }, st);
-  OTHER = [];
-  S.panes = [];
-  S.reviews = new Map();
-  if (!["board", "tasks", "today"].includes(S.tab)) setTab("board");
+  const was = { loaded: !!S.settings, live, focus, tasks: window.SBTasks?.kept(), today: window.SBToday?.kept() };
+  for (const k of ["panes", "reviews", "settings", "conn", "repos"]) was[k] = S[k];
+  const now = OTHER;
+  OTHER = was;
+  for (const k of ["panes", "reviews", "repos", "focus"]) S[k] = now[k];
+  S.boardLive = now.live;
+  if (now.loaded) { S.settings = now.settings; S.conn = now.conn; }
+  window.SBReview?.machine(remote);
+  window.SBTasks?.machine(now.tasks);
+  window.SBToday?.machine(now.today);
+  for (const x of [window.SBPlugins, window.SBLenses]) if (x) x.D.v = null;
+  drawConn();
+  if (!["board", "tasks", "today"].includes(S.tab)) setTab("board", true);
   drawBoard();
   drawTabs();
   LINK.synced = LINK.up;
   drawLink();
+  // The news of a server stops while its link is down: what it had stays on the
+  // screen, and the link loads it again when it comes back.
   if (!LINK.up) return;
-  await resync();
-  if (S.tab === "today") window.SBToday?.refresh?.();
-  loadOther();
+  if (!now.loaded) await resync();
+  else if (S.tab === "board" && now.live && paneById(now.live)) expand(now.live);
+  if (S.tab === "today") window.SBToday?.refresh();
+  loadRepos();
+  if (!OTHER.loaded) loadOther();
 }
+// All of the other machine, in the background: at the start, and when the server's
+// link comes back. From then on its news keeps it up to date.
 async function loadOther() {
   if (!LINK.both) return;
+  const same = stay();
   try {
-    OTHER = await invoke("machine_other");
-  } catch {
-    OTHER = [];
+    const what = ["panes", "settings", "connections", "reviews", "tasks"];
+    const [panes, settings, conn, reviews, tasks] = await Promise.all(what.map((w) => invoke("machine_other", { what: w })));
+    if (!same()) return;
+    Object.assign(OTHER, { loaded: true, panes, settings, conn, tasks, reviews: new Map(reviews.map((r) => [r.id, r])) });
+  } catch (e) {
+    if (same()) log("info", "the other machine did not load:", e);
   }
   drawMachines();
 }
-listen("other_panes", (e) => { OTHER = e.payload; drawMachines(); });
+listen("other_panes", (e) => { OTHER.panes = e.payload; drawMachines(); });
 listen("other_pane", (e) => {
-  const i = OTHER.findIndex((x) => x.id === e.payload.id);
-  if (i < 0) OTHER.push(e.payload);
-  else OTHER[i] = e.payload;
+  const i = OTHER.panes.findIndex((x) => x.id === e.payload.id);
+  if (i < 0) OTHER.panes.push(e.payload);
+  else OTHER.panes[i] = e.payload;
   drawMachines();
 });
+listen("other_connections", (e) => { OTHER.conn = e.payload; });
+listen("other_review", (e) => { OTHER.reviews.set(e.payload.id, e.payload); });
+listen("other_review_closed", (e) => { OTHER.reviews.delete(e.payload); });
+listen("other_tasks", (e) => { OTHER.tasks = e.payload; });
 $("#host").addEventListener("click", () => ($("#hostmenu").hidden = !$("#hostmenu").hidden));
 $("#hostmenu").addEventListener("click", (e) => {
   const r = e.target.closest("[data-restart]");
@@ -1870,11 +1953,7 @@ window.SB = { prLink, prLinks, S, LINK, showMachine, refreshReviews, invoke, cal
     LINK.synced = !LINK.remote || LINK.up;
     drawLink();
     if (LINK.remote && !LINK.up) return;
-    S.settings = await invoke("settings");
-    S.conn = await invoke("connections");
-    drawConn();
-    await refreshPanes();
-    await refreshReviews();
+    await loadAll();
     setTab("board");
     window.SBHandover?.arrive();
     loadOther();

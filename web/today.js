@@ -45,10 +45,15 @@
   }
 
   async function refresh() {
+    const remote = window.SB.LINK?.remote;
+    const same = () => remote === window.SB.LINK?.remote;
     try {
-      D.v = await invoke("today", { job: D.job });
+      const v = await invoke("today", { job: D.job });
+      if (!same()) return;
+      D.v = v;
       D.job = D.v.job;
     } catch (e) {
+      if (!same()) return;
       D.v = D.v || null;
       toast(e);
     }
@@ -668,5 +673,11 @@
     count: () => (D.v ? D.v.sections.filter((s) => ["fresh", "mine", "ci", "reviews", "assigned", "triage"].includes(s.key)).reduce((a, s) => a + s.items.length, 0) : 0),
     openForm,
     refresh,
+    // The other machine's list takes the place of this one (SPEC 29.13).
+    kept: () => ({ v: D.v, b: D.b, w: D.w, job: D.job }),
+    machine: (k) => {
+      Object.assign(D, k || { v: null, b: null, w: null });
+      if (S.tab === "today") draw();
+    },
   };
 })();

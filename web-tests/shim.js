@@ -245,7 +245,10 @@ window.__TAURI__ = {
         case "handover_take": { const a = window.__arrive; window.__arrive = null; return a || null; }
         // Both machines at once (SPEC 29.13): the window shows the one asked for.
         case "machine_show": return { remote: !!args.remote, host: args.remote ? "box" : undefined, up: args.remote ? !!window.__boxUp : true, why: null, both: true, here: "mac", box: { host: "box", up: !!window.__boxUp } };
-        case "machine_other": return structuredClone(window.__other || []);
+        case "machine_other": {
+          const o = window.__otherAll || {};
+          return structuredClone({ panes: window.__other || [], reviews: [], settings: { ...d.settings, leader: "ctrl+space" }, connections: [], tasks: { sprints: [], tasks: [] }, ...o }[args.what]);
+        }
         case "link_reconnect": if (window.__linkFail) throw window.__linkFail; return { remote: true, host: "box", up: true, why: null };
         case "review_nvim": return "p3";
         // One nvim and one shell for each worktree (SPEC 28).
