@@ -187,6 +187,24 @@ window.__TAURI__ = {
         case "lens_pick": return { on: args.on ? [args.id] : [], off: args.on === false ? [args.id] : [] };
         case "lens_chat": return { turn: args.turn };
         case "lens_remove": if (window.__lenses) window.__lenses.lenses = window.__lenses.lenses.filter((x) => x.id !== args.id); return null;
+        // Writing (SPEC 45): a check sets the kinds, the drafts and their texts.
+        case "writing_list": return structuredClone(window.__writing || { kinds: [], broken: [], drafts: [], dir: "/h/.config/switchboard/writing", root: "/h/.switchboard/writing/drafts" });
+        case "writing_text": return { kind: args.kind, name: args.name, text: window.__writingText?.[`${args.kind}/${args.name}`] ?? "" };
+        case "writing_image": if (args.src.includes("..") || args.src.includes(":")) throw "not a file in the draft's folder"; return "data:image/png;base64,iVBORw0KGgo=";
+        case "writing_new": {
+          const name = args.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+          const dr = { kind: args.kind, name, title: args.title, modified: 9 };
+          window.__writing.drafts.unshift(dr);
+          return dr;
+        }
+        case "writing_open": {
+          // The Claude pane and the nvim of the kind's folder, as the hub starts them.
+          const tree = `/h/.switchboard/writing/drafts/${args.kind}`;
+          const id = `pw-${args.kind}`;
+          if (!d.panes.some((x) => x.id === id)) d.panes.push(pane({ id, title: "Writing", repo: "writing", tree, branch: "", lamp: "idle" }));
+          if (!d.panes.some((x) => x.kind === "nvim" && x.tree === tree)) d.panes.push(pane({ id: `pwn-${args.kind}`, kind: "nvim", repo: "writing", tree, lamp: "none", session: null, busy: false, modified: false }));
+          return { claude: id, nvim: `pwn-${args.kind}`, folder: tree };
+        }
         // Jobs from the window (SPEC 39.13.4).
         case "today_repo_check": return args.repo === "eb/lh" ? { ok: true, private: true, issues: 40, prs: 3, labels: ["Critical", "High", "Low", "wontfix", "Bug Bounty"], kind: "reports", severity: ["Critical", "High", "Low"], hide_labels: ["wontfix"] } : Promise.reject(`You can't read ${args.repo}, or it does not exist.`);
         case "today_job": return { name: args.name, old_name: args.name, repos: ["eb/lh"], read: ["issues"], scope: "all", kind: "reports", severity: ["High"], tag_labels: [], hide_labels: [], reply_days: 2 };

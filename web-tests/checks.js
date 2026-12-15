@@ -31,8 +31,8 @@
   check("tally lists needs before turn", /1 needs you.*1 your turn/.test($("#tally").textContent), $("#tally").textContent);
   check("ANSI is stripped from tails", !$("#board").textContent.includes("\x1b") && $("#board").textContent.includes("test result: ok"));
   // The shell (SPEC 33): a wide rail on the Board, one 52 px header, no tab bar.
-  check("the rail is wide on the Board, with Board, Tasks, Today, Work, Lenses, Plugins and Reviews", document.body.classList.contains("rail-wide") && Math.round($("#rail").getBoundingClientRect().width) === 184
-    && $$("#tabs .nav").map((b) => b.querySelector(".nl").textContent).join() === "Board,Tasks,Today,Work,Lenses,Plugins,Reviews" && $('#tabs [data-tab="board"]').getAttribute("aria-current") === "page",
+  check("the rail is wide on the Board, with Board, Tasks, Today, Work, Lenses, Writing, Plugins and Reviews", document.body.classList.contains("rail-wide") && Math.round($("#rail").getBoundingClientRect().width) === 184
+    && $$("#tabs .nav").map((b) => b.querySelector(".nl").textContent).join() === "Board,Tasks,Today,Work,Lenses,Writing,Plugins,Reviews" && $('#tabs [data-tab="board"]').getAttribute("aria-current") === "page",
     `${$("#rail").getBoundingClientRect().width} ${$$("#tabs .nav").map((b) => b.textContent).join("|")}`);
   check("the board header is 52 px, with the state chips and Next waiting", Math.round($("#bhead").getBoundingClientRect().height) === 52 && !!$('#tally [data-jump="needs"]') && !!$("#bnext") && !$("#bhead h1"));
   check("the leader shows only while it waits for its key", $("#leader").hidden);
@@ -3179,6 +3179,72 @@
     check("an empty list during a refresh says it is fetching", !$(".tdall") && $(".tdwait")?.textContent === "Fetching from GitHub…");
     window.SB.setTab("board");
     await wait(50);
+  }
+  // Writing (SPEC 45): the rail entry, the drafts by kind, a draft with nvim, the
+  // preview and Claude, and a preview that draws again when nvim saves.
+  {
+    const S = window.SB.S;
+    const upto = async (ok) => { for (let i = 0; i < 40 && !ok(); i++) await wait(50); };
+    window.__writing = { dir: "/h/.config/switchboard/writing", root: "/h/.switchboard/writing/drafts", broken: [{ id: "issue", error: "The head does not parse: unknown field `shell`" }],
+      kinds: [
+        { id: "blog-post", title: "Blog post", samples: [{ feed: "https://unclebill.blog/feed.xml" }], facts: ["code", "spec"], publish: "copy", plain: false, version: 4, text: "Background first." },
+        { id: "pr-description", title: "PR description", facts: ["code"], publish: "gh_pr_body", plain: false, version: 1, text: "What and why." },
+      ],
+      drafts: [
+        { kind: "blog-post", name: "slot-off-by-one", title: "Why the slot was off by one", modified: 5 },
+        { kind: "blog-post", name: "redb", title: "Moving to redb", modified: 4 },
+        { kind: "pr-description", name: "pr-10674", title: "Fix the IL slot", modified: 3 },
+      ] };
+    window.__writingText = { "blog-post/slot-off-by-one": "# Why the slot was off by one\n\nIt **saturates**. <script>window.__xss = 9</script> ![remote](https://evil.example/x.png) ![chart](img/chart.png)" };
+    await window.SBWriting.refresh();
+    $('#tabs [data-tab="writing"]').click();
+    await upto(() => $("#wrside .wrdraft"));
+    check("Writing is a rail entry after Lenses, marked when it shows", !$("#view-writing").hidden && $('#tabs [data-tab="writing"]').getAttribute("aria-current") === "page"
+      && $('#tabs [data-tab="writing"]').previousElementSibling?.dataset.tab === "lenses" && $('#tabs [data-tab="writing"]').title.includes("3 drafts"), $('#tabs [data-tab="writing"]').title);
+    const groups = $$("#wrside .wrgroup").map((g) => [g.querySelector(".wrkind").textContent, ...[...g.querySelectorAll(".wrdraft")].map((b) => b.textContent)].join("|"));
+    check("the side column lists the drafts by kind, then New draft and Voice with a row per kind",
+      groups.join(";") === "Blog post|Why the slot was off by one|Moving to redb;PR description|Fix the IL slot" && !!$("#wrside .wrnew") && $$("#wrside .plhead").map((h) => h.textContent).join() === "Drafts,Voice"
+      && $$("#wrside .wrvoice").map((b) => b.textContent).join() === "Blog post,PR description" && $("#wrside .lnbroken")?.textContent.includes("issue.md"), groups.join(";"));
+    $('#wrside .wrdraft[data-name="slot-off-by-one"]').click();
+    await upto(() => S.live === "pw-blog-post" && window.SBParts.P.shown.nvim && $("#wprev h1"));
+    await wait(100);
+    const op = called("writing_open").at(-1)?.[1];
+    check("a draft opens in its kind's own nvim and Claude pane", op?.kind === "blog-post" && op?.name === "slot-off-by-one" && S.termHost === "writing" && $("#live").parentElement === $("#wrhost") && $("#live").classList.contains("writing")
+      && called("nvim_open").some((c) => c[1].tree === "/h/.switchboard/writing/drafts/blog-post"), JSON.stringify({ op, live: S.live, host: S.termHost, shown: window.SBParts.P.shown }));
+    const bx = (s) => $(s).getBoundingClientRect();
+    const [nv, pv, ag] = ["#pnvim", "#pprev", "#pagent"].map(bx);
+    check("nvim is on the left, the preview top right and Claude under it, with no terminal", nv.right <= pv.left + 1 && Math.abs(pv.left - ag.left) < 2 && ag.top >= pv.bottom - 1 && $("#pterm").hidden && pv.height > ag.height,
+      JSON.stringify({ nv, pv, ag }));
+    check("the header names the draft, its kind and its file", $("#wrbar .wrtitle")?.textContent === "Why the slot was off by one" && $("#wrbar .wrmeta")?.textContent === "Blog post · slot-off-by-one.md", $("#wrbar").textContent);
+    await upto(() => $("#wprev img")?.src.startsWith("data:"));
+    const pv1 = $("#wprev");
+    check("the preview draws the Markdown; raw HTML and a remote image stay text; an image of the folder shows",
+      pv1.querySelector("strong")?.textContent === "saturates" && pv1.textContent.includes("<script>") && !pv1.querySelector("script") && !window.__xss && pv1.textContent.includes("remote") && !pv1.querySelector('img[src*="evil"]')
+      && pv1.querySelector('img[data-wimg="img/chart.png"]')?.src.startsWith("data:image/png") && called("writing_image").every((c) => c[1].src === "img/chart.png"), pv1.innerHTML);
+    check("the draft's Claude pane has no tile on the board", !$('#board .pane[data-id="pw-blog-post"]') && !$('#board .pane[data-id="pwn-blog-post"]'));
+    window.__writingText["blog-post/slot-off-by-one"] = "# Why the slot was off by one\n\nA new paragraph from nvim.";
+    const reads = called("writing_text").length;
+    window.__emit("writing_saved", { id: "blog-post/slot-off-by-one", kind: "blog-post", name: "slot-off-by-one" });
+    await upto(() => $("#wprev").textContent.includes("A new paragraph from nvim."));
+    check("a save in nvim draws the preview again", $("#wprev").textContent.includes("A new paragraph from nvim.") && called("writing_text").length > reads, $("#wprev").textContent);
+    const before = called("writing_text").length;
+    window.__emit("writing_saved", { id: "pr-description/pr-10674", kind: "pr-description", name: "pr-10674" });
+    await wait(100);
+    check("a save of another draft does not read this one again", called("writing_text").length === before);
+    $("#wrside .wrnew").click();
+    await upto(() => $("#wr-form"));
+    check("New draft asks for a kind and a title, and the draft leaves the screen", $$("#wr-kind option").map((o) => o.textContent).join() === "Blog post,PR description" && !!$("#wr-title") && S.live === null);
+    $("#wr-title").value = "Inclusion lists";
+    $("#wr-form").requestSubmit();
+    await upto(() => S.live === "pw-blog-post" && window.SB.S.termHost === "writing");
+    const nw = called("writing_new").at(-1)?.[1];
+    check("Create makes the draft and opens it", nw?.kind === "blog-post" && nw?.title === "Inclusion lists" && called("writing_open").at(-1)?.[1].name === "inclusion-lists" && $$("#wrside .wrdraft")[0]?.textContent === "Inclusion lists", JSON.stringify(nw));
+    $('#wrside .wrvoice[data-voice="blog-post"]').click();
+    await upto(() => $("#wrhost .lncard"));
+    check("a kind under Voice shows its file", $("#wrhost .lncard").textContent.includes("feed: https://unclebill.blog/feed.xml") && $("#wrhost .lncard").textContent.includes("copy") && $("#wrbar .wrtitle").textContent === "Voice");
+    window.SB.setTab("board");
+    await wait(100);
+    check("the board has no preview after Writing", $("#pprev").hidden && !$("#live").classList.contains("writing"));
   }
   check("no script errors", window.__errors.length === 0, window.__errors);
   show(true);

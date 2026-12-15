@@ -44,6 +44,7 @@
             <div class="ptitle" id="livetitle"></div>
             <div class="lparts" id="lparts">
               <div class="lleft" id="lleft">
+                <div class="part" id="pprev" data-part="preview" hidden><div class="parthead"></div><div class="wprev md" id="wprev" tabindex="0" aria-label="Preview of the draft"></div></div>
                 <div class="part" id="pagent" data-part="agent"><div class="parthead"></div><div class="term" id="term"></div></div>
                 <div class="gutter gy" id="gterm" hidden title="Drag to size the terminal. Double-click to reset."></div>
                 <div class="part" id="pterm" data-part="term" hidden><div class="parthead"></div><div class="term" id="tterm"></div></div>
@@ -63,6 +64,10 @@
         <main id="view-today" class="today" hidden></main>
         <main id="view-plugins" class="plugins" hidden></main>
         <main id="view-lenses" class="plugins lenses" hidden></main>
+        <main id="view-writing" class="plugins writing" hidden>
+          <aside class="plside" id="wrside" aria-label="Drafts"></aside>
+          <div class="plmain"><header class="head plbar" id="wrbar"></header><div class="whost" id="wrhost"></div></div>
+        </main>
 
         <main id="view-work" class="workenv" hidden>
           <header class="head wbar" id="wbar"></header>
@@ -151,6 +156,7 @@
   <script src="plugins.js"></script>
   <script src="lenses.js"></script>
   <script src="work.js"></script>
+  <script src="writing.js"></script>
   <script src="handover.js"></script>
 </body>
 </html>

@@ -52,6 +52,16 @@
   const plainCode = mdr.code.bind(mdr);
   mdr.code = (code, lang, escaped) => (/^mermaid\b/.test(lang || "") && window.sbDiagram ? window.sbDiagram.html(code) : plainCode(code, lang, escaped));
   const md = (s) => { try { return marked.parse(String(s ?? ""), { renderer: mdr, gfm: true }); } catch (_) { return esc(s); } };
+  // The same rules for the Writing preview (SPEC 45.3), where `image` may draw an
+  // image of the draft's own folder. Everything else stays as above.
+  const markdown = (s, image) => {
+    const r = new marked.Renderer();
+    r.html = mdr.html;
+    r.link = mdr.link;
+    r.code = mdr.code;
+    r.image = image || mdr.image;
+    try { return marked.parse(String(s ?? ""), { renderer: r, gfm: true }); } catch (_) { return esc(s); }
+  };
   const mdi = (s) => { try { return marked.parseInline(String(s ?? ""), { renderer: mdr, gfm: true }); } catch (_) { return esc(s); } };
   // Links open in the browser, not in the app window.
   document.addEventListener("click", (e) => {
@@ -1989,6 +1999,7 @@
 
   window.SBReview = {
     draw,
+    markdown,
     // The window shows the other machine: its reviews have their own places and panes.
     machine: (remote) => {
       RS.set(!remote, R);

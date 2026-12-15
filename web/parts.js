@@ -10,8 +10,11 @@
   const KEY = { nvim: "e", term: "s" };
   // Parts show on the board, and in the Work environment tab (SPEC 30); a review
   // tab's live pane has none.
-  const parted = () => !S.termHost || S.termHost === "work";
-  const work = () => S.termHost === "work";
+  const parted = () => !S.termHost || S.termHost === "work" || S.termHost === "writing";
+  // nvim on the left: the work tab and Writing (SPEC 30, 45.3).
+  const work = () => S.termHost === "work" || S.termHost === "writing";
+  // Writing shows the preview of the draft where the terminal goes, so it has no terminal.
+  const writing = () => S.termHost === "writing";
 
   // The live pane's layout. `shown` is what the window shows; `zoom` is the one part
   // that fills the pane, or null.
@@ -89,15 +92,17 @@
     const showA = !z || z === "agent";
     const showN = P.shown.nvim && (!z || z === "nvim");
     const showT = P.shown.term && (!z || z === "term");
+    const showP = writing() && !z;
     $("#pagent").hidden = !showA;
     $("#pnvim").hidden = !showN;
     $("#pterm").hidden = !showT;
-    $("#lleft").hidden = !showA && !showT;
+    $("#pprev").hidden = !showP;
+    $("#lleft").hidden = !showA && !showT && !showP;
     $("#gnvim").hidden = !(showN && (showA || showT));
     $("#gterm").hidden = !(showA && showT);
     $("#pterm").classList.toggle("fill", !showA);
     $("#pnvim").classList.toggle("fill", !showA && !showT);
-    $("#lparts").classList.toggle("split", P.shown.nvim || P.shown.term);
+    $("#lparts").classList.toggle("split", P.shown.nvim || P.shown.term || showP);
     heads();
   }
 
@@ -130,7 +135,7 @@
   // that is not saved.
   function inspector(p) {
     if (!p || S.live !== p.id || !parted()) return null;
-    const kinds = KINDS.filter((k) => k !== "nvim" || S.settings.nvim);
+    const kinds = KINDS.filter((k) => (k !== "nvim" || S.settings.nvim) && (k !== "term" || !writing()));
     const name = (k) => (k === "nvim" ? "nvim" : "the terminal");
     const actions = kinds.map((k) => ({ label: `${P.shown[k] ? "Hide" : "Show"} ${name(k)}`, act: `${P.shown[k] ? "hide" : "show"}-${k}`, key: KEY[k],
       title: P.shown[k] ? "It keeps running" : `Start or show ${name(k)} in this worktree` }));
@@ -204,7 +209,7 @@
   // the shell in its worktree when none runs.
   async function show(kind, agentId) {
     const a = paneById(agentId);
-    if (!a || a.kind !== "claude" || (kind === "nvim" && !S.settings.nvim)) return;
+    if (!a || a.kind !== "claude" || (kind === "nvim" && !S.settings.nvim) || (kind === "term" && writing())) return;
     // The work tab shows its own agent; it opens that pane itself first.
     if ((S.live !== agentId || !parted()) && !work()) await window.SB.expand(agentId);
     if (S.live !== agentId || !parted()) return;
@@ -303,7 +308,7 @@
     let first = true;
     for (const k of ["nvim", "term"]) {
       const c = companion(p.tree, k);
-      if (!m[k] || !c || (narrow() && !first)) continue;
+      if (!m[k] || !c || (narrow() && !first) || (k === "term" && writing())) continue;
       if (narrow()) P.zoom = k;
       first = false;
       attach(k, c.id);
