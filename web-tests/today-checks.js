@@ -149,6 +149,17 @@
     await upto(() => $('[data-fold="Not doing"]'));
     check("Not doing and Later are two folds", $('[data-fold="Not doing"] summary')?.textContent === "Not doing (1)" && $('[data-fold="Later"] summary')?.textContent === "Later (1)" && !!$('[data-fold="Not doing"] [data-act="back"]'), $('[data-fold="Not doing"]')?.textContent);
 
+    // A list of days ago says so, until the new one is here.
+    const fresh = T.answers.today;
+    T.answers.today = { ...fresh, updated: now - 2 * 86400, refreshing: true };
+    window.SBToday.draw();
+    await upto(() => $("#view-today .tdold"));
+    check("an old list says how old it is and that a new one comes", $("#view-today .tdold")?.textContent === "This list is from 2 d ago. Getting the new one from GitHub…", $("#view-today .tdold")?.textContent);
+    T.answers.today = { ...fresh, updated: now - 300 };
+    window.SBToday.draw();
+    await upto(() => !$("#view-today .tdold"));
+    check("a list of some minutes ago says nothing", !$("#view-today .tdold"));
+
     // No repo picked: Today says so, and offers to pick one, not an empty list.
     T.answers.today = { ...T.answers.today, picked: [], sections: [], done: [], later: [] };
     window.SBToday.draw();

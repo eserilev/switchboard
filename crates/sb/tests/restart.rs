@@ -270,6 +270,14 @@ fn today_and_its_notes_come_back_with_no_new_fetch() {
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(home.lines("gh.log"), fetches, "a fresh saved list is not fetched again");
     assert_eq!(home.lines("claude-notes.log"), notes, "Claude does not read the same notes again");
+
+    // A saved list of two days ago: the hub fetches after the restart, with nobody on Today.
+    let file = home.root.join("home/today/list.json");
+    let mut saved: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    saved["fetched"] = json!(saved["fetched"].as_u64().unwrap() - 2 * 86400);
+    std::fs::write(&file, saved.to_string()).unwrap();
+    let c = home.restart(&c, &down);
+    wait_for("a fetch that nobody asked for", 20, || home.lines("gh.log") > fetches);
     c.close();
 }
 

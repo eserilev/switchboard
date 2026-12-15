@@ -45,7 +45,8 @@ pub struct TodayState {
     fetched: Option<u64>,
     error: Option<String>,
     running: bool,
-    /// Set when Today was opened once: from then on the tick refreshes it.
+    /// Set when Today was opened once, or left a saved list from before a restart:
+    /// from then on the tick refreshes it.
     opened: bool,
     /// A Claude run on your notes runs now (39.12).
     judging: bool,
@@ -404,8 +405,10 @@ impl Hub {
         }
     }
 
-    /// From the tick: a refresh when Today was opened and the list is old.
+    /// From the tick: a refresh when you use Today and the list is old. A saved list
+    /// says that you use it, so the refreshes go on after a restart of the hub.
     pub(crate) fn today_tick(&self) {
+        self.today_restore();
         let mins = self.config().today.refresh_minutes;
         let (opened, fetched) = {
             let st = self.today.lock().unwrap();
@@ -456,6 +459,7 @@ impl Hub {
                     st.me = s.me;
                 }
                 st.fetched = Some(s.fetched);
+                st.opened = true;
             }
             Err(err) => tracing::warn!(target: "sb::today", %err, "the saved list does not read"),
         }

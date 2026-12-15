@@ -267,6 +267,9 @@
       : unread.length && !shown.length ? `<div class="tdwait">${v.refreshing ? `Fetching ${esc(unread.join(", "))} from GitHub…` : `${esc(unread.join(", "))} is not fetched yet. <button class="btn" type="button" data-unread>Refresh</button>`}</div>`
       : shown.length ? "" : v.refreshing ? `<div class="tdwait">Fetching from GitHub…</div>` : `<div class="tdall">All done for today.</div>`;
     // Rows of other repos show, but this job also waits for a repo it never read.
+    // The list of hours ago can name a PR that merged since: say so on top of it.
+    const old = v.loaded && v.updated && Date.now() / 1000 - v.updated > 3600;
+    const oldNote = old ? `<p class="tdold" role="status"><b>This list is from ${ago(v.updated)}.</b> ${v.refreshing ? "Getting the new one from GitHub…" : "Press Refresh for a new one."}</p>` : "";
     const unreadNote = unread.length && shown.length ? `<div class="tdnote">${v.refreshing ? `Fetching ${esc(unread.join(", "))}…` : `${esc(unread.join(", "))} is not fetched yet.`}</div>` : "";
     const fold = (title, list, hint, back = true) => list.length ? `<details class="tdfold"${load(`open.${title}`) === "1" ? " open" : ""} data-fold="${title}"><summary>${title} (${list.length})</summary>${list.map((i) => `<div class="tdrow small${D.sel === keyOf(i) ? " sel" : ""}" data-k="${esc(keyOf(i))}"><span class="tdname">${ghA(i.url, name(i))}</span><span class="tdline">${lineLinks(i.line, i.repo)}<small>${lineLinks(hint(i), i.repo)}</small></span>${back ? `<button class="linkish" type="button" data-act="back">Bring back</button>` : "<span></span>"}</div>`).join("")}</details>` : "";
     const notes = v.notes || [];
@@ -287,7 +290,7 @@
       const typing = was && document.activeElement === was;
       el.innerHTML = `<header class="head tdbar"><h1 class="htitle">Today</h1>${modes}<span class="sp"></span>
         <span class="tdmeta">${meta}</span><button class="btn" type="button" id="tdrefresh" title="Refresh from GitHub"${v.refreshing ? " disabled" : ""}>Refresh</button></header>
-        <div class="bdbody" tabindex="-1">${v.error ? `<div class="tderr" role="alert">${esc(v.error)}</div>` : ""}${D.mode === "watch" ? watchHTML() : boardHTML()}</div>`;
+        <div class="bdbody" tabindex="-1">${oldNote}${v.error ? `<div class="tderr" role="alert">${esc(v.error)}</div>` : ""}${D.mode === "watch" ? watchHTML() : boardHTML()}</div>`;
       if (typing) { const inp = el.querySelector("#bdaddin"); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
       return;
     }
@@ -295,6 +298,7 @@
         <span class="tdmeta">${meta}</span><button class="btn" type="button" id="tdsweep" title="Look on GitHub for rows and tasks that are already done, and mark them Done"${v.sweeping ? " disabled" : ""}>${v.sweeping ? "Checking…" : "Check what's done"}</button><button class="btn" type="button" id="tdrefresh" title="Refresh from GitHub"${v.refreshing ? " disabled" : ""}>Refresh</button></header>
       <div class="tdbody">
         <div class="tdmain" tabindex="-1">
+          ${oldNote}
           <div class="tdprog"><span>${doneToday} of ${total} done today</span><i style="--p:${pct}%"></i></div>
           ${v.since ? `<p class="tdsince"><b>Since you last looked:</b> ${esc(v.since)}</p>` : ""}
           ${v.sweeping ? `<p class="tdsweep tdbusy">Claude is checking which rows and tasks are already done…</p>` : v.sweep_note ? `<p class="tdsweep">${esc(v.sweep_note)}</p>` : ""}
