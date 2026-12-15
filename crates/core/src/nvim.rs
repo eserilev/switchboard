@@ -115,6 +115,19 @@ pub fn diff_expr(lua: &Path, tree: &Path, base: &str, path: &str, line: u32) -> 
     )
 }
 
+/// The expression that makes nvim run `sb saved <file>` after each write of a
+/// Markdown file (SPEC 45.3), with the hub's socket. An augroup, so a second call
+/// replaces the first. `luaeval` takes the paths as a list: no path is quoted
+/// inside the Lua.
+pub fn saved_hook_expr(sb: &Path, sock: &Path) -> String {
+    let q = |s: &str| format!("'{}'", s.replace('\'', "''"));
+    format!(
+        "luaeval('(function(a) vim.api.nvim_create_autocmd(\"BufWritePost\", {{ group = vim.api.nvim_create_augroup(\"sb_writing\", {{ clear = true }}), pattern = \"*.md\", callback = function(ev) vim.fn.jobstart({{ a[1], \"saved\", vim.fn.fnamemodify(ev.file, \":p\") }}, {{ env = {{ SB_SOCK = a[2] }}, detach = true }}) end }}) return 0 end)(_A)', [{}, {}])",
+        q(&sb.to_string_lossy()),
+        q(&sock.to_string_lossy())
+    )
+}
+
 /// Reloads every loaded buffer with no unsaved changes. A changed buffer stays as is.
 pub const CHECKTIME: &str = "execute('lua for _, b in ipairs(vim.api.nvim_list_bufs()) do if vim.api.nvim_buf_is_loaded(b) and not vim.bo[b].modified then vim.cmd(\"checktime \" .. b) end end')";
 

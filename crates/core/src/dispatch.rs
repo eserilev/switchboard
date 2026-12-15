@@ -214,6 +214,11 @@ commands! {
     lens_chat(turn: u64, talk: Vec<crate::hub_lens::ChatLine>, draft: Option<crate::hub_lens::LensForm>) -> Value => |h| h.lens_chat(turn, talk, draft);
     lens_picks(repo: String, number: u64) -> Value => |h| Ok(h.lens_picks(&repo, number));
     lens_pick(repo: String, number: u64, id: String, on: Option<bool>) -> Value => |h| h.lens_pick(&repo, number, &id, on);
+    writing_list() -> Value => |h| Ok(h.writing_list());
+    writing_new(kind: String, title: String) -> Value => |h| h.writing_new(&kind, &title);
+    writing_text(kind: String, name: String) -> Value => |h| h.writing_text(&kind, &name);
+    writing_image(kind: String, src: String) -> String => |h| h.writing_image(&kind, &src);
+    writing_open(kind: String, name: String) -> Value => |h| h.writing_open(&kind, &name);
     relay_state() -> Value => |h| h.relay_state();
     relay_answer(id: String, approve: bool) -> Value => |h| h.relay_answer(&id, approve);
     relay_folder(folder: String, level: String) -> Value => |h| h.relay_folder(&folder, &level);

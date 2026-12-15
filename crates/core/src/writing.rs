@@ -42,6 +42,12 @@ fn own(dir: &Path, name: &str) -> Result<Option<String>, String> {
         return Err(fail(format!("it is larger than {MAX} bytes")));
     }
     let text = std::fs::read_to_string(&path).map_err(|e| fail(e.to_string()))?;
+    // A kind of the Writing screen (SPEC 45) has its settings between two `+++` lines:
+    // the shape is the outline after them.
+    let text = match text.strip_prefix("+++\n").and_then(|t| t.split_once("\n+++\n")) {
+        Some((_, body)) => body.to_owned(),
+        None => text,
+    };
     Ok(Some(text).filter(|t| !t.trim().is_empty()))
 }
 
@@ -154,6 +160,11 @@ mod tests {
         // An empty file does not hide the built-in one.
         put("pr.md", "\n");
         assert!(guide(&d, "pr").unwrap().contains("**Before:**"));
+        // A kind of the Writing screen gives its outline, not its settings.
+        put("blog-post.md", "+++\ntitle = \"Blog post\"\n+++\n# A post\n\nHook first.\n");
+        assert!(list(&d).contains("- blog-post: A post"));
+        let post = guide(&d, "blog-post").unwrap();
+        assert!(post.contains("Hook first.") && !post.contains("title ="));
     }
 
     #[test]

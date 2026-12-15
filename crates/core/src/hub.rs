@@ -1286,6 +1286,7 @@ impl Hub {
         }
         if let Some(tree) = checktime {
             self.nvim_checktime(Path::new(&tree));
+            self.writing_edited(Path::new(&tree));
         }
         if m.event == "turn" {
             let tree = self.panes.lock().unwrap().iter().find(|p| p.row.id == m.pane && p.row.kind == "claude").map(|p| p.row.tree.clone());
@@ -1978,6 +1979,10 @@ impl Hub {
                 self.on_state(&m);
                 return;
             }
+            Request::Saved { path } => {
+                self.writing_saved(Path::new(&path));
+                return;
+            }
             Request::Permit { pane, tool, input } => {
                 let (tx, rx) = mpsc::channel();
                 if !self.on_permit(&pane, &tool, &input, tx) {
@@ -2363,6 +2368,7 @@ fn request_kind(r: &Request) -> &'static str {
         Request::Board { .. } => "board",
         Request::Today { .. } => "today",
         Request::Mail(_) => "mail",
+        Request::Saved { .. } => "saved",
     }
 }
 

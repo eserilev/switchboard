@@ -90,6 +90,8 @@ pub enum Request {
     },
     /// Messages between agents (SPEC 40).
     Mail(MailOp),
+    /// `sb saved <file>`: nvim wrote a file (SPEC 45.3). It sends no reply.
+    Saved { path: String },
 }
 
 /// One mail request. `pane` is the caller's `SB_PANE`: a label, not proof.

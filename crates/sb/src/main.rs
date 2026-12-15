@@ -50,6 +50,14 @@ fn main() {
         Some("context") => context(args.get(1).map(String::as_str)),
         Some("msg") => msg(&args[1..]),
         Some("copy") => copy(),
+        // nvim runs it after each write (SPEC 45.3). Quiet: a hub that is not up is no error.
+        Some("saved") => match args.get(1) {
+            Some(path) => {
+                let _ = send(&Request::Saved { path: path.clone() }, false);
+                0
+            }
+            None => 2,
+        },
         Some("mcp") => match args.get(1).map(String::as_str) {
             Some("--pane") => mcp::serve_pane(),
             a => mcp::serve(a == Some("--ask")),

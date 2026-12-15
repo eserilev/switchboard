@@ -195,7 +195,10 @@ impl Hub {
     /// The parts of an Ask pane's start that make it point: the `sb mcp --ask`
     /// config, the rules, and the allow rules. Empty for any other pane.
     pub(crate) fn ask_extras(&self, pane: &str) -> (Option<String>, Option<String>, Vec<String>) {
-        let Some(id) = self.ask_review(pane) else { return (None, None, vec![]) };
+        let Some(id) = self.ask_review(pane) else {
+            // A Writing pane gets its rules again (SPEC 45.3).
+            return (None, self.writing_extras(pane), vec![]);
+        };
         let tree = self.reviews.lock().unwrap().get(&id).map(|r| r.row.tree.clone()).unwrap_or_default();
         self.ask_start(&id, &tree)
     }

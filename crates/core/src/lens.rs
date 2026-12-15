@@ -77,21 +77,27 @@ pub fn dir(config: &Path) -> PathBuf {
     config.parent().unwrap_or(Path::new(".")).join("lenses")
 }
 
+/// Splits a file of TOML between two `+++` lines, then text, into the TOML and the
+/// text. `what` names the file in the errors: a lens, a kind (SPEC 45.1).
+pub fn front<'a>(file: &'a str, what: &str) -> Result<(&'a str, &'a str), String> {
+    let rest = file.strip_prefix("+++\n").or_else(|| file.strip_prefix("+++\r\n")).ok_or(format!("A {what} file starts with a +++ line."))?;
+    let end = rest.find("\n+++").ok_or(format!("The head of a {what} file ends with a +++ line."))?;
+    let (toml_text, after) = rest.split_at(end);
+    let after = &after[4..];
+    // The closing line is `+++` alone.
+    match after.strip_prefix('\n').or_else(|| after.strip_prefix("\r\n")) {
+        Some(t) => Ok((toml_text, t)),
+        None if after.is_empty() => Ok((toml_text, "")),
+        None => Err("The +++ line that ends the head must be alone on its line.".into()),
+    }
+}
+
 /// Reads a lens file. `kinds` are the diagram kinds of the app (`diagram::KINDS`).
 pub fn parse(id: &str, file: &str, kinds: &[&str]) -> Result<Lens, String> {
     if !valid_id(id) {
         return Err(format!("The name {id:?} is not a lens id: use 1 to {MAX_ID} of a-z, 0-9 and -."));
     }
-    let rest = file.strip_prefix("+++\n").or_else(|| file.strip_prefix("+++\r\n")).ok_or("A lens file starts with a +++ line.")?;
-    let end = rest.find("\n+++").ok_or("The head of a lens file ends with a +++ line.")?;
-    let (toml_text, after) = rest.split_at(end);
-    let after = &after[4..];
-    // The closing line is `+++` alone.
-    let text = match after.strip_prefix('\n').or_else(|| after.strip_prefix("\r\n")) {
-        Some(t) => t,
-        None if after.is_empty() => "",
-        None => return Err("The +++ line that ends the head must be alone on its line.".into()),
-    };
+    let (toml_text, text) = front(file, "lens")?;
     let head: Head = toml::from_str(toml_text).map_err(|e| format!("The head does not parse: {}", e.message()))?;
     let lens = Lens { id: id.to_owned(), head, text: text.trim().to_owned() };
     check(&lens, kinds)?;
