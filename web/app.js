@@ -90,7 +90,7 @@ let linkNews = 0;
 let linkHidden = false;
 function linkChanged() {
   if (LINK.up) linkHidden = false;
-  if (!LINK.up) LINK.synced = false;
+  if (!LINK.up) { LINK.synced = false; SBEcho.down(); }
   // A phone: the screens of web/m load their own data.
   else if (!LINK.synced) { LINK.synced = true; if (!LINK.phone) { resync(); window.SBReview?.linkUp?.(); } }
   drawLink();
@@ -796,40 +796,14 @@ function webLinks(t) {
 }
 webLinks(term);
 clip52(term);
-// Keys go in order. While one send is on its way, new keys wait in a buffer,
-// and the next send takes them all at once. So fast typing costs one round trip.
-let pendingKeys = "";
-let pendingPane = null;
-let sending = false;
-async function flushKeys() {
-  if (sending || !pendingKeys) return;
-  sending = true;
-  const id = pendingPane;
-  const data = pendingKeys;
-  pendingKeys = "";
-  try {
-    await invoke("pane_input", { id, data, binary: false });
-  } catch (e) {
-    log("warn", "pane_input failed:", e);
-  }
-  sending = false;
-  flushKeys();
-}
+// The keys go out in order, and show before a server far away answers (SPEC 29.15).
+// While Claude asks something, a key is an answer, not text.
+const keys = SBEcho.line({ term, invoke, remote: () => LINK.remote, unsure: () => { const p = paneById(S.live); return !!(p && (p.permit || p.trust || p.lamp === "needs")); } });
 const send = (data, binary) => {
   if (!S.live || (S.tab !== "board" && S.termHost !== S.tab)) return;
-  if (binary) {
-    // Mouse reports are bytes, not text: they go on their own, after the keys.
-    const id = S.live;
-    const before = pendingKeys;
-    pendingKeys = "";
-    if (before) invoke("pane_input", { id, data: before, binary: false }).catch(() => {});
-    invoke("pane_input", { id, data, binary: true }).catch(() => {});
-    return;
-  }
-  if (pendingPane !== S.live) { pendingKeys = ""; pendingPane = S.live; }
-  pendingKeys += data;
-  flushKeys();
+  keys.send(S.live, data, binary);
 };
+listen("key_ack", (e) => SBEcho.ack(e.payload));
 term.onData((data) => send(data, false));
 term.onBinary((data) => send(data, true));
 
@@ -979,6 +953,7 @@ async function expand(id, host) {
   await new Promise((r) => setTimeout(r, 0));
   fit.fit();
   term.reset();
+  keys.reset();
   try {
     await invoke("pane_resize", { cols: term.cols, rows: term.rows });
     const screen = await invoke("pane_expand", { id });

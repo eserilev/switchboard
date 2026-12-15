@@ -398,13 +398,26 @@ async fn run(name: String, backend: Arc<Backend>, args: Value) -> Res<Value> {
 type Job = (String, Value, tauri::ipc::InvokeResolver<tauri::Wry>);
 struct Lane(mpsc::Sender<Job>);
 
-fn lane(backend: Arc<Backend>, jobs: mpsc::Receiver<Job>) {
-    for (name, args, resolver) in jobs {
+/// Keys with a number `ack` get their answer as soon as they are in the link, so the
+/// window sends the next ones with no wait for the round trip. The event `key_ack`
+/// says later that the server has them (SPEC 29.15).
+fn lane(app: tauri::AppHandle, backend: Arc<Backend>, jobs: mpsc::Receiver<Job>) {
+    for (name, mut args, resolver) in jobs {
         let t0 = std::time::Instant::now();
+        let ack = args.as_object_mut().and_then(|a| a.remove("ack")).filter(|_| name == "pane_input");
         match backend.start(&name, args) {
             Pending::Done(out) => {
                 note(&name, t0, &out);
                 resolver.respond(out.map_err(Into::into));
+            }
+            Pending::Wait(rx) if ack.is_some() => {
+                resolver.resolve(Value::Null);
+                let app = app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let out = rx.recv().unwrap_or_else(|_| Err("the link to the server is down".into()));
+                    note(&name, t0, &out);
+                    let _ = app.emit("key_ack", json!({ "n": ack, "ok": out.is_ok() }));
+                });
             }
             Pending::Wait(rx) => {
                 tauri::async_runtime::spawn_blocking(move || {
@@ -861,7 +874,8 @@ pub fn start() {
             let (jobs, rx) = mpsc::channel();
             {
                 let backend = Arc::clone(&backend);
-                std::thread::spawn(move || lane(backend, rx));
+                let app = app.handle().clone();
+                std::thread::spawn(move || lane(app, backend, rx));
             }
             app.manage(Lane(jobs));
             // The link comes up in the background: the window shows while ssh connects.

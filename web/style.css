@@ -275,6 +275,9 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select:
    .term gives one row too many when less than 6 px is left, and the last row is cut. */
 .live .term { min-height: 0; min-width: 0; overflow: hidden; background: var(--bg); }
 .live .term .xterm { padding: 6px 0 0 8px; }
+/* Your keys on their way to a server far away (SPEC 29.15): over the rows. */
+.echo { position: absolute; left: 0; z-index: 5; pointer-events: none; overflow: hidden; white-space: pre; }
+.echo > span { position: absolute; top: 0; height: 100%; overflow: hidden; }
 /* The parts of the live pane (SPEC 28): the agent and the shell on the left, nvim
    on the right at full height. A part header shows only when a part shows. */
 /* The parts keep the second row: the Work tab hides the title, and then the parts

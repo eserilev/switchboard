@@ -17,7 +17,7 @@
   // that fills the pane, or null.
   const P = { tree: null, shown: { nvim: false, term: false }, focus: "agent", zoom: null, reloaded: 0, stopAsk: null };
 
-  // One terminal for each part. Keys go in order, as for the live pane.
+  // One terminal for each part. Its keys go and show as in the live pane.
   const css = getComputedStyle(document.documentElement);
   function makeTerm(kind) {
     const term = new Terminal({
@@ -38,18 +38,10 @@
     term.attachCustomKeyEventHandler((e) => { emptyBox(e); return !window.SB.isLeader(e); });
     window.SB.webLinks(term);
     window.SB.clip52(term);
-    const t = { term, fit, id: null, drawn: false, held: [], keys: "", sending: false };
-    const flush = async () => {
-      if (t.sending || !t.keys || !t.id) return;
-      t.sending = true;
-      const data = t.keys;
-      t.keys = "";
-      await invoke("pane_input", { id: t.id, data, binary: false }).catch(() => {});
-      t.sending = false;
-      flush();
-    };
-    term.onData((data) => { if (t.id) { t.keys += data; flush(); } });
-    term.onBinary((data) => { if (t.id) invoke("pane_input", { id: t.id, data, binary: true }).catch(() => {}); });
+    const keys = window.SBEcho.line({ term, invoke, remote: () => window.SB.LINK.remote });
+    const t = { term, fit, keys, id: null, drawn: false, held: [] };
+    term.onData((data) => { if (t.id) keys.send(t.id, data); });
+    term.onBinary((data) => { if (t.id) keys.send(t.id, data, true); });
     term.textarea?.addEventListener("focus", () => { P.focus = kind; heads(); });
     let timer;
     new ResizeObserver(() => { clearTimeout(timer); timer = setTimeout(() => fitPart(kind), 60); }).observe($(`#t${kind}`));
@@ -168,7 +160,6 @@
     t.id = id;
     t.drawn = false;
     t.held = [];
-    t.keys = "";
     P.shown[kind] = true;
     P.focus = kind;
     layout();
@@ -177,6 +168,7 @@
     if (t.id !== id) return;
     t.fit.fit();
     t.term.reset();
+    t.keys.reset();
     try {
       const screen = await invoke("pane_attach", { id, owner: S.live, cols: t.term.cols, rows: t.term.rows });
       if (t.id !== id) return;

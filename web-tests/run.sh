@@ -13,7 +13,7 @@ python3 - "$here/../web/index.html" "$here/harness.html" "$work/page.html" "$her
 import re, sys
 index, harness, out, here = sys.argv[1:]
 body = open(index).read().split("<body>")[1].split("</body>")[0]
-body = body.replace('src="vendor/', 'src="../web/vendor/').replace('src="split.js"', 'src="../web/split.js"').replace('src="app.js"', 'src="../web/app.js"').replace('src="review.js"', 'src="../web/review.js"').replace('src="tasks.js"', 'src="../web/tasks.js"').replace('src="today.js"', 'src="../web/today.js"').replace('src="plugins.js"', 'src="../web/plugins.js"').replace('src="lenses.js"', 'src="../web/lenses.js"').replace('src="work.js"', 'src="../web/work.js"').replace('src="parts.js"', 'src="../web/parts.js"').replace('src="handover.js"', 'src="../web/handover.js"').replace('src="diagram.js"', 'src="../web/diagram.js"')
+body = body.replace('src="vendor/', 'src="../web/vendor/').replace('src="split.js"', 'src="../web/split.js"').replace('src="echo.js"', 'src="../web/echo.js"').replace('src="app.js"', 'src="../web/app.js"').replace('src="review.js"', 'src="../web/review.js"').replace('src="tasks.js"', 'src="../web/tasks.js"').replace('src="today.js"', 'src="../web/today.js"').replace('src="plugins.js"', 'src="../web/plugins.js"').replace('src="lenses.js"', 'src="../web/lenses.js"').replace('src="work.js"', 'src="../web/work.js"').replace('src="parts.js"', 'src="../web/parts.js"').replace('src="handover.js"', 'src="../web/handover.js"').replace('src="diagram.js"', 'src="../web/diagram.js"')
 page = open(harness).read().replace("@@BODY@@", body)
 open(out, "w").write(page.replace('src="shim.js"', f'src="{here}/shim.js"').replace('src="checks.js"', f'src="{here}/checks.js"').replace('"../web/', f'"{here}/../web/'))
 PY
@@ -25,7 +25,9 @@ TZ="${SB_TEST_TZ:-America/New_York}" "$browser" --headless --disable-gpu --no-sa
 "$browser" --headless --disable-gpu --no-sandbox --allow-file-access-from-files --window-size=1400,1000 --virtual-time-budget=20000 --dump-dom "file://$here/today.html" 2>/dev/null >"$work/today.html"
 # The pairing screen of the phone app.
 "$browser" --headless --disable-gpu --no-sandbox --allow-file-access-from-files --window-size=500,844 --virtual-time-budget=60000 --dump-dom "file://$here/pair.html" 2>/dev/null >"$work/pair.html"
-python3 - "$work/dom.html" "$work/m.html" "$work/pair.html" "$work/today.html" <<'PY'
+# Your keys on a slow link (SPEC 29.15).
+"$browser" --headless --disable-gpu --no-sandbox --allow-file-access-from-files --window-size=1000,600 --virtual-time-budget=600000 --dump-dom "file://$here/echo.html" 2>/dev/null >"$work/echo.html"
+python3 - "$work/dom.html" "$work/m.html" "$work/pair.html" "$work/today.html" "$work/echo.html" <<'PY'
 import html, json, re, sys
 results = []
 for f in sys.argv[1:]:

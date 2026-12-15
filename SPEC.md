@@ -1875,6 +1875,7 @@ The first build had one window at a time, with a takeover. Since 41.8, several w
 
 - The commands in `dispatch::ORDERED` (the screen commands, `pane_input` and `pane_image`) run in the order the window sends them.
 - In the app, one lane thread sends them in order. It does not wait for an answer, so keys over ssh do not wait for a round trip.
+- The window sends one `pane_input` at a time, so the keys keep their order on the way to the lane. The lane answers it as soon as it is in the link, and the event `key_ack` says later that the server has it (29.15). Before, the next keys waited for the server's answer, so a key could take two round trips to show.
 - `sb serve` runs them in the read loop of the window, and queues each answer before it reads the next line. Other commands run in threads of their own.
 - In the window, only the answer of the newest expand draws. An older answer has an older screen.
 
@@ -2001,6 +2002,20 @@ You work on the server and on your computer, and switch between them with one cl
 - **The copy programs work too.** Every agent and shell pane gets `~/.switchboard/bin` first in `PATH`, with `pbcopy`, `wl-copy`, `xclip` and `xsel` that run `sb copy`. So an agent that copies by habit reaches your computer, over ssh and on a server with no display. A read (`xclip -o`, `xsel -o`) runs the real program, if there is one. A pane started before this gets it at `sb resume`.
 - A copy from either machine reaches the window, also while it shows the other machine (29.13).
 - With no Switchboard window open on the hub, the copy fails with a clear error: "No Switchboard window is open to take the copy". The SessionStart note tells each agent about the clipboard.
+
+### 29.15 Your keys show at once
+
+A key on a server far away takes a round trip to show: about 220 ms across the world. So the window shows what you type before the server answers, as mosh does. It works in the live pane, the shell and nvim. `web/echo.js` holds it, with one line of keys for each terminal.
+
+- **A layer, not the terminal.** The window draws the row of the cursor, with your keys in it, on a layer over the terminal. The terminal never changes: its screen is always the server's. So a wrong guess cannot break the screen. The layer changes only when the terminal draws, so nothing flickers.
+- **What it guesses.** One character, Backspace, Left and Right, on the row of the cursor. Text after the cursor moves along, and a dim suggestion goes. Any other key (Enter, Tab, Escape, a Ctrl key, a paste) is a wall: the window guesses nothing until the server's screen shows its effect. The last 3 columns are a wall too, because a program can wrap there.
+- **How it checks.** A program hides the cursor while it draws, so only a screen with the cursor is complete. The text left of the cursor on that screen says which keys it shows. Those keys leave the layer, and the rest are put on the new row. The line of the prompt can move: output above it changes nothing.
+- **When it shows.** Only on a row that echoes. The first keys on a new prompt wait for the server. When its screen shows them, the window knows where your text starts, and shows the next keys at once. It remembers the start of that row (`❯ `, `me@nuc ~ $ `), so the next such prompt echoes from its first key.
+- **When it does not.** A password prompt never echoes, so its text never shows. On the alternate screen (nvim) and after Escape, the server's screen must show the keys put in at the cursor first: a command in normal mode is not text. While Claude asks something, a key is an answer. On an empty prompt, `!`, `?`, `#` and a digit can be commands of Claude Code, so they wait.
+- **A wrong guess** goes 600 ms after the server has the key (`key_ack`), not after a fixed time from the press. So a slow moment of the link removes nothing. A lost link removes the layer.
+- With this computer's hub, or a round trip under 20 ms, there is no layer.
+- **Checks** (`web-tests/echo.html`, run by `web-tests/run.sh`): a real xterm and small programs (a prompt that draws as Claude Code does, a shell with a password, nvim) behind a link of 220 ms with jitter and cut screens. Random keys must always end with no layer.
+- **Not yet.** A wrap, and a new line inside the prompt, cost one round trip before the echo goes on.
 
 ## 30. Work environment
 

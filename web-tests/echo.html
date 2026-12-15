@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Echo checks</title>
+  <link rel="stylesheet" href="../web/vendor/xterm/xterm.css">
+  <link rel="stylesheet" href="../web/style.css">
+</head>
+<body>
+  <div id="term" style="width:800px;height:400px"></div>
+  <!-- Headless Chromium draws no frames: the terminal gets a clock for its own. -->
+  <script>window.requestAnimationFrame = (f) => setTimeout(() => f(performance.now()), 16); window.cancelAnimationFrame = clearTimeout;</script>
+  <script src="../web/vendor/xterm/xterm.js"></script>
+  <script src="../web/echo.js"></script>
+  <script src="echo-checks.js"></script>
+</body>
+</html>
