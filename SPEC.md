@@ -1223,6 +1223,12 @@ Not tested yet:
 - Built: `lens.rs` (the files, the list, save, sources, picks), `hub_lens.rs` (the commands of 44.3.1) and the crate `lens-check` with its tests against plain models. The run: the prompt section, the args, the sources, `lens_run` and the `lenses` take check. The window: the Lenses screen with the library and the form (44.5). The review: the lens part of the inspector, the chip on a lens note, and the stale line on a lens edit, remove or pick (44.4). Add lens with Claude, a chat above the form (44.5). Not built yet: the stale mark on a source fetch, Try it, the chat on Edit, and cases (44.6). `models/lens.qnt` is done. Tested in units, not yet with a real `claude` run.
 - `lens-check` is proved in Lean with Aeneas (L1 to L4, 44.7): `proofs/LensCheck`, listed in `proofs/CRATES`.
 
+### 23.x Writing (45), as built so far
+
+- Built: the kinds and drafts (`writing.rs`), the commands of 45.6 (`hub_writing.rs`), `sb saved` and the nvim autocmd, and the Writing screen with nvim, the preview and Claude. Not built: Voice (the guide and its proposals), the notes, Publish, the `/write` skill and Start from.
+- The preview is a new part of the live pane where the terminal goes, since the live pane hosts only terminals; Writing has no terminal. The header has no Check again or Publish… until they work. One nvim and one Claude pane for each kind's folder (45.6).
+- Tested in units (with a real headless nvim for the autocmd) and in the window checks, not yet in the real app by eye.
+
 ## 24. Verified guide check
 
 The LLM proposes the review guide. A small checker decides if you see it. The checker is the crate `guide-check`, and `proofs/` proves it in Lean with Aeneas.
@@ -3908,7 +3914,7 @@ Each rule has a step with that rule off, which must fail: no stale mark on a sav
 
 ## 45. Writing
 
-Status: designed, not built. Asked for by the user on 2026-12-15: write blog posts, PR descriptions and other things in Switchboard, with nvim and a Markdown preview, and with Claude that knows how you write. Design: https://claude.ai/artifact/P9xiesetDVokmScfSZ5uR6
+Status: the first part is built (45.6): the kinds, the drafts, and the Writing screen with nvim, the preview and Claude, which draws again on each save. Voice, the notes, Publish, the skill and Start from are not built yet. Asked for by the user on 2026-12-15: write blog posts, PR descriptions and other things in Switchboard, with nvim and a Markdown preview, and with Claude that knows how you write. Design: https://claude.ai/artifact/P9xiesetDVokmScfSZ5uR6
 
 Writing is a rail screen, after Lenses. It has two parts: **Voice**, where you give Claude your past writing and it learns from it, and **Drafts**, where you write. Nothing in it is about one person's blog: a blog is one source of samples and one way to publish.
 
@@ -3973,3 +3979,20 @@ Its class (41.7) is `admin`: it puts text in public under your name, so a phone 
 - Write description and Write about this from a PR tile or a review.
 - Call notes from transcripts: the run would need an MCP server it does not get today (11.2).
 - Remote images in the preview.
+- Not built in the first part (45.6): the Voice guide, new samples, proposals and versions of the guide (45.2); the `/write` skill; Claude's notes in the preview's margin (Fix, Voice, Fact); Start from a PR, an issue or a file; Publish (45.4); and adding a kind on the Voice screen.
+
+### 45.6 As built
+
+- **Core.** `crates/core/src/writing.rs` reads and checks kind files: known keys only (an unknown key is an error with its name), a title, at most 8000 characters of outline, `publish` one of the four words, each `facts` entry one of `code`, `spec`, `source`, and each sample source in its shape: a feed is an http(s) URL, a folder starts with `/` or `~/`, `gh_prs` and `gh_issues` are `owner/name`, `files` is a short name (the folder the app will keep the files in). A voice guide `<id>.voice.md` is not a kind. The head between the `+++` lines is read by `lens::front`, the same code as a lens. When the folder has no kind file, the hub writes Blog post (`blog-post`, `copy`) and PR description (`pr-description`, `gh_pr_body`); a kind you remove later does not come back.
+- **Drafts.** A draft is `<name>.md` in `~/.switchboard/writing/drafts/<kind>/`. Its title is its first `# ` heading, else its name. New draft makes the name from the title, with `-2`, `-3`… when it is taken, and never writes over a file.
+- **Commands** (`hub_writing.rs`), with their class (41.7): `writing_list` (the kinds, the broken kind files, the drafts), `writing_text` (a draft's text, at most 2 MB) and `writing_image` (an image of the draft's folder as a `data:` URL) are `read`; `writing_new` is `review`, as `task_add`: it makes a file and runs nothing; `writing_open` is `admin`, as `nvim_open` and `pane_open`: it starts nvim and Claude.
+- **Open.** `writing_open` starts or reuses the nvim of the kind's folder (10: one nvim for each folder, so never the nvim of a worktree) at the draft, and a Claude pane there titled `Writing`. An ended one starts again with its session. Its appended system prompt names the kind and its file, says that the kind text is the user's data, says to leave `TODO(you):` where only you can say it, and has `WRITING` for the chat. The draft gets `WRITING` only for a kind with `plain = true`. A resume gets the same rules again. The pane has no tile and keeps its name, as the Work agent.
+- **Redraw.** On each open the hub sets an autocmd in that nvim (an augroup, so it is set once): after a write of a `.md` file, nvim runs `sb saved <file>` with the hub's socket. `sb saved` sends a `saved` request, and the hub sends the event `writing_saved` (`kind`, `name`) for a file under the drafts folder; any other file is ignored. An edit by Claude in a drafts folder (the `edited` hook) sends `writing_saved` for its kind too, since it does not pass through nvim. The preview reads the draft again when the event names its draft. A phone gets no `writing_saved`.
+- **Images.** The preview shows an image whose path is relative and inside the draft's folder: png, jpg, gif or webp, at most 5 MB. The hub refuses a URL, a full path, `..`, an empty segment, and a symlink out of the folder. Any other image shows as its text. No SVG.
+- **The screen** (`web/writing.js`). The rail entry Writing is after Lenses. The side column: Drafts, with the drafts of each kind under its title, New draft, then Voice with a row per kind and the kind files that do not parse. A Voice row shows the kind's file (samples, facts, publish, outline); there is no guide yet. The header has the draft's title, then its kind and file in mono. New draft asks for a kind and a title, then opens the draft.
+
+Where it differs from the design:
+
+- The live pane can only host terminals, so the preview is a new part of the live pane, `#pprev`, in the column where the terminal goes; it shows only on the Writing screen. The Writing screen has no terminal: Leader s does nothing there. There is no divider between the preview and Claude yet: Claude takes 40% of the height.
+- The header has no Check again and no Publish… yet: they would do nothing until the notes and Publish are built.
+- One Claude pane and one nvim for each kind's folder, not one for all drafts.
