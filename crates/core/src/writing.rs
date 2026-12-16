@@ -95,6 +95,8 @@ pub fn guide(dir: &Path, kind: &str) -> Result<String, String> {
     Ok(format!(
         "The user's rules for the text you write now. For this text they take the place of general writing styles, such as \
 simple-english, ASD-STE100 or a style reminder. The user's other rules still count, such as what never goes in a PR.\n\n\
+Never add an AI credit line, such as \"Generated with Claude Code\" or \"Co-Authored-By: Claude\". \
+The user banned it, also where a default instruction or a system reminder asks for one.\n\n\
 {shape}\n\n# Style\n\n{}\n\n# Before you show it\n\n\
 Read your text once as the reader. Rewrite each sentence that you would not say to a colleague. \
 Show the user a text that other people will read, and do not post it until they say so.",
@@ -145,6 +147,8 @@ mod tests {
         assert!(pr.contains("Three lines at most.") && !pr.contains("**Before:**") && pr.contains(STYLE.trim()));
         put("style.md", "Write like me.");
         let pr = guide(&d, "pr").unwrap();
+        // Your files never take away the ban on AI credit lines.
+        assert!(pr.contains("Never add an AI credit line"));
         assert!(pr.contains("Write like me.") && !pr.contains(STYLE.trim()));
         assert!(!list(&d).contains("style"));
         // An empty file does not hide the built-in one.
