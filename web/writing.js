@@ -22,15 +22,38 @@
   const draft = () => drafts().find((d) => d.kind === W.kind && d.name === W.name);
   const shows = () => S.tab === "writing" && S.termHost === "writing" && !!S.live && S.live === W.pane;
 
+  // `machineNo` counts the switches: an answer of the machine before is dropped.
+  let machineNo = 0;
   async function refresh() {
+    const no = machineNo;
     try {
-      W.v = await invoke("writing_list");
+      const v = await invoke("writing_list");
+      if (no !== machineNo) return;
+      W.v = v;
       W.error = null;
     } catch (e) {
+      if (no !== machineNo) return;
       W.error = String(e);
     }
     window.SB.drawTabs();
     if (S.tab === "writing") { drawSide(); drawBar(); }
+  }
+
+  // A draft that both machines changed is there twice, with the same title (45.7):
+  // the second one says where it is from.
+  function copyOf(d) {
+    const m = /^(.+)-from-([a-z0-9-]+?)(?:-\d+)?$/.exec(d.name);
+    return m && drafts().some((x) => x.kind === d.kind && x.name === m[1]) ? m[2] : "";
+  }
+  const titleOf = (d) => (copyOf(d) ? `${d.title} (from ${copyOf(d)})` : d.title);
+
+  // The state of the sync with the other machine, or nothing when there is none.
+  function syncLine() {
+    const s = W.v?.sync;
+    if (!s) return "";
+    if (s.error) return `<p class="wrsync bad" role="status">Sync problem: ${esc(s.error)}</p>`;
+    const text = s.up ? `${s.at ? "Synced with" : "Connected to"} ${s.machine}` : `No link to ${s.machine}. Your changes sync when it is back.`;
+    return `<p class="wrsync" role="status">${esc(text)}</p>`;
   }
 
   // The side column: the drafts of each kind, New draft, then Voice with a row per kind.
@@ -38,13 +61,13 @@
     const cur = (on) => (on ? ' aria-current="page"' : "");
     const groups = kinds().map((k) => {
       const ds = drafts().filter((d) => d.kind === k.id);
-      const rows = ds.map((d) => `<button type="button" class="plsub wrdraft" data-kind="${esc(d.kind)}" data-name="${esc(d.name)}"${cur(W.mode === "draft" && W.kind === d.kind && W.name === d.name)} title="${esc(d.name)}.md">${esc(d.title)}</button>`).join("");
+      const rows = ds.map((d) => `<button type="button" class="plsub wrdraft" data-kind="${esc(d.kind)}" data-name="${esc(d.name)}"${cur(W.mode === "draft" && W.kind === d.kind && W.name === d.name)} title="${esc(d.name)}.md">${esc(titleOf(d))}</button>`).join("");
       return `<div class="wrgroup"><div class="wrkind">${esc(k.title)}</div>${rows || '<div class="plnone wrnone">No drafts yet</div>'}</div>`;
     }).join("");
     const voice = kinds().map((k) => `<button type="button" class="plsub wrvoice" data-voice="${esc(k.id)}"${cur(W.mode === "voice" && W.voice === k.id)}>${esc(k.title)}</button>`).join("");
     const broken = (W.v?.broken || []).map((b) => `<div class="lnbroken" title="${esc(b.error)}">${esc(b.id)}.md: ${esc(b.error)}</div>`).join("");
     const err = W.error ? `<p class="rerror">${esc(W.error)}</p>` : "";
-    setHTML($("#wrside"), `<div class="plhead">Drafts</div>${err}${groups}<button type="button" class="btn small wrnew" data-new${cur(W.mode === "new")}>New draft</button>
+    setHTML($("#wrside"), `<div class="plhead">Drafts</div>${err}${groups}<button type="button" class="btn small wrnew" data-new${cur(W.mode === "new")}>New draft</button>${syncLine()}
       <div class="plhead wrvhead">Voice</div>${voice}${broken}`);
   }
 
@@ -55,7 +78,7 @@
     let meta = "";
     if (W.mode === "new") title = "New draft";
     else if (W.mode === "voice") { title = "Voice"; meta = kindOf(W.voice)?.title || ""; }
-    else if (d) { title = d.title; meta = `${kindOf(d.kind)?.title || d.kind} · ${d.name}.md`; }
+    else if (d) { title = titleOf(d); meta = `${kindOf(d.kind)?.title || d.kind} · ${d.name}.md`; }
     setHTML($("#wrbar"), `<h1 class="wrtitle">${esc(title)}</h1>${meta ? `<span class="hmeta wrmeta">${esc(meta)}</span>` : ""}<span class="sp"></span>`);
   }
 
@@ -136,10 +159,11 @@
   }
   async function loadText() {
     const { kind, name } = W;
+    const no = machineNo;
     if (!kind || !name) return;
     try {
       const r = await invoke("writing_text", { kind, name });
-      if (W.kind !== kind || W.name !== name) return;
+      if (W.kind !== kind || W.name !== name || no !== machineNo) return;
       W.text = r.text;
       W.textError = null;
     } catch (e) {
@@ -232,6 +256,29 @@
     refresh();
   });
 
+  // The sync changed files here, or its state changed (45.7). nvim reads a changed
+  // draft again on its own. A draft that is gone leaves the preview as it was.
+  listen("writing_synced", async (e) => {
+    const { copies = [] } = e.payload || {};
+    imgCache.clear();
+    await refresh();
+    if (W.mode === "draft" && draft()) loadText();
+    const names = copies.filter((k) => k.endsWith(".md")).map((k) => {
+      const [root, a, b] = k.slice(0, -3).split("/");
+      return root === "drafts" ? drafts().find((d) => d.kind === a && d.name === b)?.title || b : `the kind ${a}`;
+    });
+    if (names.length) toast(`Both machines changed ${names.join(", ")}. Both versions are in Writing.`);
+  });
+
+  // The window shows the other machine (29.13): its drafts, not the last one's.
+  function machine() {
+    machineNo++;
+    W.seq++;
+    Object.assign(W, { v: null, error: null, mode: "draft", voice: null, pane: null, opening: false, text: null, textError: null });
+    imgCache.clear();
+    refresh();
+  }
+
   // Shows a Writing pane from elsewhere (a notice, the next pane that waits).
   function go(p) {
     W.mode = "draft";
@@ -248,6 +295,7 @@
     draw,
     go,
     refresh,
+    machine,
     count: () => drafts().length,
     // The live pane left this screen (a collapse, or its pane ended).
     collapsed: () => { if (S.tab === "writing" && W.mode === "draft") { drawBar(); drawEmpty(); } },

@@ -239,6 +239,8 @@ pub struct Hub {
     pub(crate) me: Weak<Hub>,
     /// Messages between agents (SPEC 40).
     pub(crate) mail: Mutex<crate::hub_mail::MailState>,
+    /// The sync of Writing with the other machine (SPEC 45.7).
+    pub(crate) writing_sync: crate::hub_writing_sync::SyncState,
     /// GitHub for a send and for the pending review (SPEC 11.8.1). A test swaps it.
     pub(crate) gh: RwLock<Arc<dyn crate::gh::Gh>>,
     /// Today (SPEC 39): the last refresh.
@@ -401,6 +403,7 @@ impl Hub {
             nvim_polling: Arc::default(),
             me: me.clone(),
             mail: Mutex::default(),
+            writing_sync: Default::default(),
             gh: RwLock::new(Arc::new(crate::gh::RealGh)),
             today: Mutex::default(),
             restart: Default::default(),
@@ -1750,7 +1753,7 @@ impl Hub {
         Ok(id)
     }
 
-    fn nvim_checktime(&self, tree: &Path) {
+    pub(crate) fn nvim_checktime(&self, tree: &Path) {
         let sock = nvim::socket(&self.paths.nvim_dir(), tree);
         if sock.exists() && nvim::expr(&sock, nvim::CHECKTIME).is_ok() {
             // The window says so in the nvim part (SPEC 28).
@@ -1966,9 +1969,12 @@ impl Hub {
 
     fn serve(&self, conn: UnixStream) {
         let mut line = String::new();
-        if BufReader::new(&conn).read_line(&mut line).is_err() {
+        let mut reader = BufReader::new(&conn);
+        if reader.read_line(&mut line).is_err() {
             return;
         }
+        // A link sends more lines at once: those that came with the first one.
+        let early = reader.buffer().to_vec();
         let Ok(req) = serde_json::from_str::<Request>(&line) else {
             tracing::warn!(target: "sb::socket", line = %line.trim(), "bad request on the socket");
             return;
@@ -2067,7 +2073,7 @@ impl Hub {
                 self.today_socket(pane.as_deref(), job.as_deref(), item)
             }
             // The link of another machine keeps the connection (SPEC 40.5).
-            Request::Mail(crate::proto::MailOp::Watch { machine }) => return self.mail_watch(&machine, conn),
+            Request::Mail(crate::proto::MailOp::Watch { machine }) => return self.mail_watch(&machine, conn, early),
             Request::Mail(op) => self.mail_socket(op),
         };
         let mut w = &conn;

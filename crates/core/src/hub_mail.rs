@@ -12,7 +12,7 @@ use crate::mail::{self, Agent, Msg, Window};
 use crate::proto::MailOp;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{self, Sender};
 use std::time::{Duration, Instant};
@@ -489,8 +489,9 @@ impl Hub {
 
     /// The link of another machine on the mailbox hub (SPEC 40.5). It gets the
     /// new messages for that machine, now and as they come, and sends its agents
-    /// and what it handed. It holds the connection until the link ends.
-    pub(crate) fn mail_watch(&self, machine: &str, conn: UnixStream) {
+    /// and what it handed. It holds the connection until the link ends. `early` is
+    /// what came on the connection together with the request.
+    pub(crate) fn mail_watch(&self, machine: &str, conn: UnixStream, early: Vec<u8>) {
         if mail::parse(&format!("x@{machine}")).is_none() || machine == self.machine() {
             let mut w = &conn;
             let _ = writeln!(w, "{}", json!({ "error": format!("{machine} is not another machine") }));
@@ -519,10 +520,16 @@ impl Hub {
         for m in waiting {
             let _ = tx.send(json!({ "msg": m }).to_string());
         }
-        drop(tx);
-        for line in BufReader::new(&conn).lines() {
+        // The sync of Writing starts with the hello of the other machine (SPEC 45.7).
+        let mut writing = None;
+        for line in BufReader::new(std::io::Cursor::new(early).chain(&conn)).lines() {
             let Ok(line) = line else { break };
             let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+            match (&writing, v.get("writing")) {
+                (_, Some(w)) if w.get("hello").is_some() => writing = Some(self.writing_serve(machine, tx.clone())),
+                (Some(link), Some(w)) => link.line(w),
+                _ => {}
+            }
             if let Some(list) = v.get("agents").and_then(|a| serde_json::from_value::<Vec<Agent>>(a.clone()).ok()) {
                 // Only the machine's own agents: a link cannot speak for another one.
                 let list: Vec<Agent> = list.into_iter().filter(|a| a.machine == machine && a.address.ends_with(&format!("@{machine}"))).take(200).collect();
@@ -548,6 +555,8 @@ impl Hub {
             }
         }
         let _ = conn.shutdown(std::net::Shutdown::Both);
+        // The writer ends when nothing can send to it.
+        drop((writing, tx));
         let _ = writer.join();
         self.sink.emit("mail_agents", Value::Null);
         tracing::info!(target: "sb::mail", machine, "link down");
@@ -609,7 +618,7 @@ impl Hub {
         let (tx, rx) = mpsc::channel::<String>();
         {
             let mut st = self.mail.lock().unwrap();
-            st.link = Some(tx);
+            st.link = Some(tx.clone());
             st.sent_agents.clear();
         }
         let writer = std::thread::spawn(move || {
@@ -622,11 +631,15 @@ impl Hub {
         tracing::info!(target: "sb::mail", "mail link up");
         self.mail_tick();
         let machine = self.machine();
+        let writing = self.writing_follow(tx);
         for line in BufReader::new(stdout).lines() {
             let Ok(line) = line else { break };
             let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
             if let Some(err) = v.get("error").and_then(Value::as_str) {
                 tracing::warn!(target: "sb::mail", err, "mailbox refused the link");
+            }
+            if let Some(w) = v.get("writing") {
+                writing.line(w);
             }
             let Some(msg) = v.get("msg").and_then(|m| serde_json::from_value::<Msg>(m.clone()).ok()) else { continue };
             let to = msg.to.clone();
@@ -640,6 +653,7 @@ impl Hub {
             }
         }
         self.mail.lock().unwrap().link = None;
+        drop(writing);
         let _ = child.kill();
         let _ = child.wait();
         let _ = writer.join();

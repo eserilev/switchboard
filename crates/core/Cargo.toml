@@ -16,6 +16,8 @@ tracing = "0.1"
 guide-check = { path = "../guide-check" }
 libc = "0.2"
 base64 = "0.22"
+# The hashes of the Writing sync (SPEC 45.7): the same on every machine and build.
+sha2 = "0.10"
 outq = { path = "../outq" }
 evseq = { path = "../evseq" }
 scope-check = { path = "../scope-check" }

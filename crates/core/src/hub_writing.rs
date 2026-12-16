@@ -35,7 +35,7 @@ impl Hub {
         let (kinds, broken) = writing_kinds::list(&dir);
         let ids: Vec<String> = kinds.iter().map(|k| k.id.clone()).collect();
         let drafts = writing_kinds::drafts(&self.drafts_root(), &ids);
-        json!({ "kinds": kinds, "broken": broken, "drafts": drafts, "dir": dir, "root": self.drafts_root() })
+        json!({ "kinds": kinds, "broken": broken, "drafts": drafts, "dir": dir, "root": self.drafts_root(), "sync": self.writing_sync_view() })
     }
 
     /// A new draft of `kind`, with `title` as its heading.
@@ -43,6 +43,7 @@ impl Hub {
         writing_kinds::kind(&self.kinds_dir(), kind)?;
         let d = writing_kinds::new_draft(&self.drafts_root(), kind, title)?;
         tracing::info!(target: "sb::writing", kind, name = %d.name, "new draft");
+        self.writing_wake();
         Ok(json!(d))
     }
 
@@ -134,6 +135,7 @@ When you talk to the user: {} {draft}",
         });
         if let Some((kind, name)) = found {
             tracing::debug!(target: "sb::writing", kind, name, "saved");
+            self.writing_wake();
             self.sink.emit("writing_saved", json!({ "id": format!("{kind}/{name}"), "kind": kind, "name": name }));
         }
     }
@@ -143,6 +145,7 @@ When you talk to the user: {} {draft}",
     pub(crate) fn writing_edited(&self, tree: &Path) {
         let Ok(rest) = tree.strip_prefix(self.drafts_root()) else { return };
         let Some(kind) = rest.to_str().filter(|k| crate::lens::valid_id(k)) else { return };
+        self.writing_wake();
         self.sink.emit("writing_saved", json!({ "id": kind, "kind": kind, "name": null }));
     }
 }

@@ -1315,6 +1315,8 @@ body.phone { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(sa
 .wrnone { padding: 2px 18px; font-size: 12px; }
 .wrnew { align-self: flex-start; margin: 2px 8px 0; }
 .wrnew[aria-current="page"] { border-color: var(--accent); }
+.wrsync { margin: 10px 10px 0; color: var(--muted); font: 400 12px/1.4 var(--body); overflow-wrap: anywhere; }
+.wrsync.bad { color: var(--error); }
 .wrvhead { margin-top: 18px; }
 .wrtitle { margin: 0; font: 700 15px/1 var(--body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wrmeta { font-family: var(--mono); }

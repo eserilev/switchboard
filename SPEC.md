@@ -3996,3 +3996,20 @@ Where it differs from the design:
 - The live pane can only host terminals, so the preview is a new part of the live pane, `#pprev`, in the column where the terminal goes; it shows only on the Writing screen. The Writing screen has no terminal: Leader s does nothing there. There is no divider between the preview and Claude yet: Claude takes 40% of the height.
 - The header has no Check again and no Publish… yet: they would do nothing until the notes and Publish are built.
 - One Claude pane and one nvim for each kind's folder, not one for all drafts.
+
+### 45.7 Two machines
+
+Asked for by the user on 2026-12-16: a post written on the Mac was not in Writing on the server. Drafts, their images and the kinds are the same on your computer and the server, with nothing to set up.
+
+- **The link** is the one of the messages (40.5): `sb msg watch`, one ssh connection that the computer's hub keeps. Its lines have the key `writing`. The computer says `hello`; a server from before this does not answer, and nothing syncs. With `[messages] enabled = false` there is no link, so no sync.
+- **What syncs:** `drafts/<kind>/` with at most three folders more (`.md`, png, jpg, gif, webp), and each `.md` in the config's `writing` folder: the kinds, the voice guides and the files of `write_guide` (36.9). At most 2 MB for a text and 5 MB for an image. Not the Claude conversations, nvim's unsaved text, a hidden file or a symlink.
+- **Who decides:** the computer. It compares three lists of SHA-256 hashes: its files, the server's, and the base, what both had after the last sync (`~/.switchboard/writing/sync.json`). The server sends its list when it changes, and does one `get` or `put` at a time. Each has the hash the computer saw: a file that changed since is refused, and the next look takes it. A list that is older than the computer's last `put` is dropped (`seen`).
+- **When:** right after a save in nvim, an edit by Claude or a new draft, and every 2 s for any other change. A file waits until 0.7 s after its last write, so half a file never goes over.
+- **Both changed it:** both stay. The computer's version keeps the name, and the server's goes to `<name>-from-<server>.md` on both. The list shows it as "(from box)", and a note says so. Changed on one side and deleted on the other: the change stays.
+- **A delete** goes over. Every file that a sync replaces or deletes goes first to `~/.switchboard/writing/old/<date>/`, with a part of its hash in its name, for 90 days.
+- **A lost folder is not a delete.** Each folder has an id (`.sync-id`). A folder that was removed and made again has a new id: its base goes, and the files of both sides come together. A folder that can not be read stops the sync, with the reason on the screen.
+- **nvim** reads a changed draft again when it has no unsaved text. With unsaved text it keeps it, and asks before it writes over the new file.
+- **The screen:** a line under New draft: Synced with box, No link to box, or the problem. `writing_list` has it as `sync`, and the event `writing_synced` (`changed`, `copies`) tells the window. A switch of the window to the other machine (29.13) loads that machine's list.
+- **Trust.** A key is checked on both sides: only these two folders, these file types, no `..`, no hidden part, and no folder that is a symlink to another place. The server could already send messages to your agents (40); now a kind it changes also reaches the agents here that read it.
+
+Tests: `writing_sync::tests` (the plan, keys, symlinks, a write in the middle, a lost folder, and random edits, deletes and cuts of the link that lose no text), `crates/sb/tests/writing_sync.rs` (two hubs over a link that goes down while both edit), and window checks.

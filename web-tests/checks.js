@@ -3231,6 +3231,28 @@
     window.__emit("writing_saved", { id: "pr-description/pr-10674", kind: "pr-description", name: "pr-10674" });
     await wait(100);
     check("a save of another draft does not read this one again", called("writing_text").length === before);
+    // The sync with the other machine (45.7).
+    check("with one machine there is no line about a sync", !$("#wrside .wrsync"));
+    window.__writing.sync = { machine: "box", up: true, at: 9, error: null };
+    window.__writing.drafts.push({ kind: "blog-post", name: "redb-from-box", title: "Moving to redb", modified: 2 }, { kind: "blog-post", name: "news-from-box", title: "News from box", modified: 1 });
+    window.__writingText["blog-post/slot-off-by-one"] = "# Why the slot was off by one\n\nTyped on the box.";
+    window.__emit("writing_synced", { id: "sync", changed: ["drafts/blog-post/slot-off-by-one.md", "drafts/blog-post/redb-from-box.md"], copies: ["drafts/blog-post/redb.md"] });
+    await upto(() => $("#wprev").textContent.includes("Typed on the box.") && $("#wrside .wrsync"));
+    check("a sync draws the list, its state and the preview again", $("#wprev").textContent.includes("Typed on the box.") && $("#wrside .wrsync")?.textContent === "Synced with box", $("#wrside").textContent);
+    const named = $$("#wrside .wrdraft").map((b) => b.textContent);
+    check("a draft that both machines changed shows twice, and the second says where it is from", named.includes("Moving to redb") && named.includes("Moving to redb (from box)") && named.includes("News from box"), named.join("|"));
+    check("and a note says that both versions are there", document.body.textContent.includes("Both machines changed Moving to redb."));
+    window.__writing.sync = { machine: "box", up: false, at: 9, error: null };
+    window.__emit("writing_synced", { id: "sync", changed: [], copies: [] });
+    await upto(() => $("#wrside .wrsync")?.textContent.startsWith("No link"));
+    check("with no link, the line says that changes wait", $("#wrside .wrsync")?.textContent === "No link to box. Your changes sync when it is back.");
+    window.__writing.sync = { machine: "box", up: true, at: 9, error: "<b>disk</b> full" };
+    window.__emit("writing_synced", { id: "sync", changed: [], copies: [] });
+    await upto(() => $("#wrside .wrsync.bad"));
+    check("a problem shows as text", $("#wrside .wrsync.bad")?.textContent === "Sync problem: <b>disk</b> full");
+    window.__writing.drafts.splice(-2);
+    window.__writing.sync = null;
+    await window.SBWriting.refresh();
     $("#wrside .wrnew").click();
     await upto(() => $("#wr-form"));
     check("New draft asks for a kind and a title, and the draft leaves the screen", $$("#wr-kind option").map((o) => o.textContent).join() === "Blog post,PR description" && !!$("#wr-title") && S.live === null);

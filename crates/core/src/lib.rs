@@ -28,6 +28,7 @@ pub mod hub_sync;
 pub mod hub_tasks;
 pub mod hub_today;
 pub mod hub_writing;
+pub mod hub_writing_sync;
 pub mod lamp;
 pub mod lens;
 pub mod mail;
@@ -59,6 +60,7 @@ pub mod today_notes;
 pub mod today_sweep;
 pub mod writing;
 pub mod writing_kinds;
+pub mod writing_sync;
 
 /// Seconds since the Unix epoch.
 pub fn now() -> u64 {
