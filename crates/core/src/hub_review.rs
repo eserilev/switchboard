@@ -3056,7 +3056,7 @@ impl Hub {
              Reply with one line when done.\n\n{}",
             f.head,
             if changed.is_empty() { "(none)".to_owned() } else { changed.join(", ") },
-            review::STYLE.trim_end()
+            review::style()
         );
         self.run_guide(id, &pr, Some(prompt))?;
         let _ = stale;
@@ -3381,7 +3381,7 @@ impl Hub {
             Some(s) => format!("Write your take on step {s} again. Read its code at {} first. Call guide_update_step with id {s} and fields {{\"take\": ...}}.", row.head),
             None => format!("Write your take on the whole PR again. Read the code at {} first. Call guide_set_steps with the full guide, with the new PR take and every step as it is.", row.head),
         };
-        let what = format!("{}\n\n{what}", review::STYLE.trim_end());
+        let what = format!("{}\n\n{what}", review::style());
         let prompt = if mine.is_empty() {
             format!("{what} Reply with one line when done.")
         } else {

@@ -11,7 +11,8 @@
 //! `git`, and it refuses them by name too.
 //!
 //! `sb mcp --pane` is the `switchboard` server of every agent pane (SPEC 36): the
-//! task tools and `board_list`, each one request on the socket.
+//! task tools and `board_list`, each one request on the socket. `write_guide` is
+//! answered here, from files: see `switchboard_core::writing`.
 
 use crate::send;
 use serde_json::{json, Value};
@@ -194,8 +195,9 @@ pub fn ask_tools() -> Value {
 
 /// The tools of `sb mcp --pane` (SPEC 36), the `switchboard` server of every agent
 /// pane. Tasks and the board only. None of them reaches GitHub, starts a process or
-/// touches the network: each one is one request on the socket.
-pub fn pane_tools() -> Value {
+/// touches the network: each one is one request on the socket, but for `write_guide`,
+/// which reads your files in `writing` (SPEC 36.9).
+pub fn pane_tools(writing: &Path) -> Value {
     let s = |d: &str| json!({ "type": "string", "description": d });
     json!([
         {
@@ -265,7 +267,12 @@ pub fn pane_tools() -> Value {
                 "text": s("The message.")
             }, "required": ["to", "text"] }
         },
-        clip_tool()
+        clip_tool(),
+        {
+            "name": "write_guide",
+            "description": format!("The user's writing rules for one kind of text, with the shape of that text. Call it before you write, then write the text by its rules. It only returns rules: it writes and posts nothing.\nKinds:\n{}", switchboard_core::writing::list(writing)),
+            "inputSchema": { "type": "object", "properties": { "kind": s("One of the kinds above. With no kind that fits, say what the text is: you get the style alone.") }, "required": ["kind"] }
+        }
     ])
 }
 
@@ -293,8 +300,8 @@ pub fn pane_request(name: &str, args: &Value, pane: Option<String>) -> Option<Re
 }
 
 /// Handles one JSON-RPC message of `sb mcp --pane`. `call` sends a request and
-/// returns the reply line.
-pub fn handle_pane(msg: &Value, pane: Option<String>, call: &dyn Fn(Request) -> Result<String, String>) -> Option<Value> {
+/// returns the reply line. `writing` is the folder of the user's own writing kinds.
+pub fn handle_pane(msg: &Value, pane: Option<String>, writing: &Path, call: &dyn Fn(Request) -> Result<String, String>) -> Option<Value> {
     let id = msg.get("id")?.clone();
     let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
     let result = match method {
@@ -304,15 +311,21 @@ pub fn handle_pane(msg: &Value, pane: Option<String>, call: &dyn Fn(Request) -> 
                 "protocolVersion": v,
                 "capabilities": { "tools": {} },
                 "serverInfo": { "name": "switchboard", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": "Switchboard is the app this agent runs in. These tools read and change the user's Switchboard tasks, to-do list and sprint, list the other agent panes on the board in this repo, send messages to other agents, also on the user's other machine, and put text on the user's clipboard (clipboard_copy)."
+                "instructions": "Switchboard is the app this agent runs in. These tools read and change the user's Switchboard tasks, to-do list and sprint, list the other agent panes on the board in this repo, send messages to other agents, also on the user's other machine, put text on the user's clipboard (clipboard_copy), and give the user's writing rules for PR descriptions, comments and explanations (write_guide)."
             })
         }
         "ping" => json!({}),
-        "tools/list" => json!({ "tools": pane_tools() }),
+        "tools/list" => json!({ "tools": pane_tools(writing) }),
         "tools/call" => {
             let name = msg.pointer("/params/name").and_then(Value::as_str).unwrap_or("");
             let args = msg.pointer("/params/arguments").cloned().unwrap_or(json!({}));
             let (text, error) = match pane_request(name, &args, pane) {
+                None if name == "write_guide" => {
+                    match switchboard_core::writing::guide(writing, args.get("kind").and_then(Value::as_str).unwrap_or("")) {
+                        Ok(t) => (t, false),
+                        Err(e) => (e, true),
+                    }
+                }
                 None => (format!("unknown tool {name}"), true),
                 Some(req) => match call(req) {
                     Err(e) => (format!("Switchboard is not reachable: {e}"), true),
@@ -344,6 +357,7 @@ pub fn handle_pane(msg: &Value, pane: Option<String>, call: &dyn Fn(Request) -> 
 /// `sb mcp --pane`: the server of an agent pane. `SB_PANE` says which pane.
 pub fn serve_pane() -> i32 {
     let pane = std::env::var("SB_PANE").ok().filter(|p| !p.is_empty());
+    let writing = switchboard_core::writing::dir(&switchboard_core::paths::Paths::from_env());
     let call = |req: Request| -> Result<String, String> {
         // Messages may go to the server over ssh (SPEC 40).
         if matches!(req, Request::Mail(_)) {
@@ -357,7 +371,7 @@ pub fn serve_pane() -> i32 {
         let Ok(msg) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
-        if let Some(reply) = handle_pane(&msg, pane.clone(), &call) {
+        if let Some(reply) = handle_pane(&msg, pane.clone(), &writing, &call) {
             let _ = writeln!(out, "{reply}");
             let _ = out.flush();
         }
@@ -506,12 +520,29 @@ mod tests {
 
     #[test]
     fn pane_server_lists_only_the_pane_tools() {
-        let r = handle_pane(&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}), Some("p1".into()), &|_| Ok(String::new())).unwrap();
+        let r = handle_pane(&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}), Some("p1".into()), Path::new("/none"), &|_| Ok(String::new())).unwrap();
         assert_eq!(r["result"]["serverInfo"]["name"], "switchboard");
         assert!(r["result"]["instructions"].as_str().unwrap().contains("tasks"));
-        let r = handle_pane(&json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}), Some("p1".into()), &|_| Ok(String::new())).unwrap();
+        let r = handle_pane(&json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}), Some("p1".into()), Path::new("/none"), &|_| Ok(String::new())).unwrap();
         let names: Vec<&str> = r["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["task_list", "task_show", "task_add", "task_note", "task_status", "today_list", "today_item", "board_list", "agents_list", "message_send", "clipboard_copy"]);
+        assert_eq!(names, ["task_list", "task_show", "task_add", "task_note", "task_status", "today_list", "today_item", "board_list", "agents_list", "message_send", "clipboard_copy", "write_guide"]);
+    }
+
+    #[test]
+    fn write_guide_answers_with_no_hub() {
+        let dir = std::env::temp_dir().join(format!("sb-writing-mcp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("release-notes.md"), "Notes for a release.\n\nOne line for each change.").unwrap();
+        let no = |_: Request| -> Result<String, String> { panic!("write_guide sent a request") };
+        let r = handle_pane(&json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}), None, &dir, &no).unwrap();
+        assert!(r["result"]["tools"].to_string().contains("release-notes: Notes for a release."));
+        let ask = |kind: &str| handle_pane(&json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"write_guide","arguments":{"kind":kind}}}), None, &dir, &no).unwrap();
+        let r = ask("release-notes");
+        assert_eq!(r["result"]["isError"], false);
+        assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("One line for each change."));
+        std::fs::write(dir.join("pr.md"), [0xff, 0xfe]).unwrap();
+        assert_eq!(ask("pr")["result"]["isError"], true);
     }
 
     #[test]
@@ -521,6 +552,7 @@ mod tests {
             let r = handle_pane(
                 &json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":name,"arguments":{}}}),
                 Some("p1".into()),
+                Path::new("/none"),
                 &|_| {
                     sent.set(true);
                     Ok("{\"ok\":true}".into())
@@ -539,11 +571,11 @@ mod tests {
             seen.borrow_mut().push(req);
             Ok(r#"{"ok":true,"tasks":[{"id":"T1"}]}"#.into())
         };
-        let r = handle_pane(&json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"task_list","arguments":{"status":"doing"}}}), Some("p1".into()), &call).unwrap();
+        let r = handle_pane(&json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"task_list","arguments":{"status":"doing"}}}), Some("p1".into()), Path::new("/none"), &call).unwrap();
         assert_eq!(r["result"]["isError"], false);
         let text = r["result"]["content"][0]["text"].as_str().unwrap();
         assert!(text.contains("T1") && !text.contains("\"ok\""));
-        handle_pane(&json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"board_list"}}), Some("p1".into()), &call).unwrap();
+        handle_pane(&json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"board_list"}}), Some("p1".into()), Path::new("/none"), &call).unwrap();
         let seen = seen.borrow();
         assert_eq!(
             seen[0],
@@ -557,6 +589,7 @@ mod tests {
         let r = handle_pane(
             &json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"task_status","arguments":{"id":"T1","status":"done"}}}),
             Some("p1".into()),
+            Path::new("/none"),
             &|_| Ok(r#"{"ok":false,"error":"only the Switchboard window sets a task to done"}"#.into()),
         )
         .unwrap();
@@ -565,6 +598,7 @@ mod tests {
         let r = handle_pane(
             &json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"task_list"}}),
             None,
+            Path::new("/none"),
             &|_| Err("no socket".into()),
         )
         .unwrap();

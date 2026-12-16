@@ -56,6 +56,7 @@ pub mod today;
 pub mod today_issues;
 pub mod today_notes;
 pub mod today_sweep;
+pub mod writing;
 
 /// Seconds since the Unix epoch.
 pub fn now() -> u64 {

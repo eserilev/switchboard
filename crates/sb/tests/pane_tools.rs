@@ -133,6 +133,7 @@ fn agent_panes_see_switchboard() {
     let note: Value = serde_json::from_str(note.trim()).unwrap_or_else(|_| panic!("not JSON: {note}"));
     assert_eq!(note["hookSpecificOutput"]["hookEventName"], "SessionStart");
     assert!(note["hookSpecificOutput"]["additionalContext"].as_str().unwrap().contains("task_list"));
+    assert!(note["hookSpecificOutput"]["additionalContext"].as_str().unwrap().contains("write_guide"));
     assert_eq!(sb(&root, &[("SB_PANE", &p1)], &["state", "session"], "{}").trim(), "");
 
     // Repo notes (SPEC 37): a fork with an upstream remote gets the upstream's notes,
@@ -166,6 +167,14 @@ fn agent_panes_see_switchboard() {
     // Not a pane on the board: refused.
     let (text, err) = call(&root, "nobody", "board_list", json!({}));
     assert!(err && text.contains("not a Switchboard pane"), "{text}");
+
+    // The writing rules (SPEC 36.9): a built-in kind, then your own file beside config.toml.
+    let (text, err) = call(&root, &p1, "write_guide", json!({ "kind": "pr" }));
+    assert!(!err && text.contains("**Before:**") && text.contains("Bad and good:"), "{text}");
+    std::fs::create_dir_all(root.join("writing")).unwrap();
+    std::fs::write(root.join("writing/pr.md"), "My own PR shape.").unwrap();
+    let (text, err) = call(&root, &p1, "write_guide", json!({ "kind": "pr" }));
+    assert!(!err && text.contains("My own PR shape.") && !text.contains("**Before:**"), "{text}");
 
     // Tasks: add as the pane, list, note, and done stays for the window.
     let (text, err) = call(&root, &p1, "task_add", json!({ "title": "Answer Michael's threads" }));

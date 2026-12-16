@@ -33,10 +33,12 @@ pub fn web_rules(domains: &[String]) -> Vec<String> {
 }
 
 pub const DEFAULT_PROMPT: &str = include_str!("../../../prompts/review.md");
-/// How to write a review, with pairs of bad and good sentences. It is in
-/// the guide prompt (`{{style}}`) and in each later run that writes a part of the guide:
-/// the session of an old guide does not have it.
-pub const STYLE: &str = include_str!("../../../prompts/style.md");
+/// How to write a review: the shared style (`writing::STYLE`) and the rules that only
+/// a review has. It is in the guide prompt (`{{style}}`) and in each later run that
+/// writes a part of the guide: the session of an old guide does not have it.
+pub fn style() -> String {
+    include_str!("../../../prompts/style-review.md").trim_end().replace("{{shared}}", crate::writing::STYLE.trim_end())
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct PrRef {
@@ -544,7 +546,7 @@ pub fn prompt(template: &str, pr: &PrInfo, head: &str, base: &str, specs: &[Stri
     template
         // First: a lens text is data, so nothing in it is a placeholder.
         .replace("{{lenses}}", "\u{0}LENSES\u{0}")
-        .replace("{{style}}", STYLE.trim_end())
+        .replace("{{style}}", &style())
         // Every kind for now; a lens (SPEC 44) will pick them.
         .replace("{{diagram_kinds}}", &crate::diagram::docs(&crate::diagram::KINDS))
         .replace("{{number}}", &pr.number.to_string())

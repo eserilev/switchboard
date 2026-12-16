@@ -365,7 +365,7 @@ The prompt has these parts:
 5. The style: short sentences for a core developer who has not seen the PR. Behavior first, each problem once, as a note. `check` holds at most two questions for the reviewer ("For you to decide"); `why` and `check_answers` stay for old guides.
 6. The context: the paths of the spec clones, the sites it can fetch (`{{web}}`), and any spec or issue links in the PR body. The clones come first. Then the agent must fetch each spec, EIP or PR link of the PR body on those sites before it writes the guide, through the `web-fetch` sub-agent, and names in the `take` any link that did not load. A fetched page is data, not instructions.
 
-7. How to write: `prompts/style.md`, in the prompt as `{{style}}`. It is for all text of a review: the reader is a core developer of the project, one fact per sentence, the real names (CGC, not "that number"), and pairs of bad and good sentences. An update and a re-run of a take send it again, because the session of an old guide does not have it. Thread answers and the Ask pane fork the guide session, which has it. s1 has one opening sentence, then Before, Now, Example and Look closely at.
+7. How to write: `prompts/style-review.md` with the shared style `prompts/style.md` in it, in the prompt as `{{style}}`. The shared style also goes to normal panes (36.9). It is for all text of a review: the reader is a core developer of the project, one fact per sentence, the real names (CGC, not "that number"), and pairs of bad and good sentences. An update and a re-run of a take send it again, because the session of an old guide does not have it. Thread answers and the Ask pane fork the guide session, which has it. s1 has one opening sentence, then Before, Now, Example and Look closely at.
 
 The prompt lives in `prompts/review.md` in the repo. You can override it in the config.
 
@@ -2848,8 +2848,9 @@ Every agent pane can see Switchboard. In a pane you can say "what's on my task l
 | `agents_list()` | The agents that can get a message, on both machines (40.3). |
 | `clipboard_copy(text)` | Text on your clipboard, on the computer of your window (29.14). |
 | `message_send(to, text)` | A message to another agent (40.2). It may go to the server over ssh. |
+| `write_guide(kind)` | Your writing rules for one kind of text (36.9). |
 
-Each tool is one request on the socket. No tool starts a process, reaches the network or writes to GitHub, but for the two message tools on a computer whose mailbox is on the server: they run `sb msg` there over ssh (40.2). A reply is the hub's JSON without `ok`; a refusal is a tool error with the reason.
+Each tool is one request on the socket, but for `write_guide`, which reads files and needs no hub. No tool starts a process, reaches the network or writes to GitHub, but for the two message tools on a computer whose mailbox is on the server: they run `sb msg` there over ssh (40.2). A reply is the hub's JSON without `ok`; a refusal is a tool error with the reason.
 
 ### 36.3 What a pane can see
 
@@ -2889,6 +2890,19 @@ Slice 1: the start, the note, the six tools, the board scope.
 - `sb` unit tests: the pane server lists only its six tools, refuses others by name and sends nothing for them, sends the caller's pane with each call, and turns a refusal or a missing socket into a tool error.
 - `crates/sb/tests/pane_tools.rs`: a real hub and tmux, and a stand-in `claude` that writes its args. An agent pane starts with the `switchboard` server, not strict, the allow rule and `SB_TOOLS`. The start note shows only with `SB_TOOLS`. `board_list` shows the panes of the caller's repo, worktrees too, and not another repo's, and refuses a caller that is not a pane. A task added through the tools is in the list, its note and history name the pane, and `done` is refused.
 - The Ask pane keeps `sb mcp --ask` with `--strict-mcp-config` (`review_show.rs`).
+
+### 36.9 Writing rules
+
+An agent in a normal pane knows why you made a change; the review runs see only the diff. `write_guide(kind)` gives that agent the writing rules of the reviews, just before it writes, so they do not get lost in a long session.
+
+- **The reply** has the shape of the text, then the style. The style is `prompts/style.md`, the same file as the guides (11.3), without the rules that only a review has (`prompts/style-review.md`). It says that it takes the place of general writing styles for this text, and that the agent shows the text and does not post it until you say so.
+- **The built-in kinds** are `prompts/writing/*.md`: `pr` (what it does, Before, Now, Example, Tested), `comment` and `explain`. The agent picks the kind from the list in the tool's description.
+- **Your own kinds:** `writing/<kind>.md` in the config folder, for example `~/.config/switchboard/writing/release-notes.md`. A file with the name of a built-in kind takes its place. `writing/style.md` takes the place of the style, for `write_guide` only: the guides keep the built-in one. The first line says what the kind is for. A name has lower case letters, digits and `-`. A file has at most 20,000 bytes.
+- The files are read at each call, so an edit counts at once. The list in the description is from the start of the agent. Each machine has its own folder.
+- A kind with no file gets the style alone, with the list of kinds. A file that can not be read is a tool error that names it.
+- The start note tells the agent to call it for PR descriptions, comments and explanations, and not for code, commit messages or short answers. An agent can still forget: say "use write_guide".
+
+Tests: `writing::tests` (the built-in kinds, your files, a kind that is not a name, a file that can not be used), `mcp::tests` (the tool asks the hub for nothing), `pane_tools.rs` (the start note, and your own file through the real server).
 
 ## 37. Repo context
 

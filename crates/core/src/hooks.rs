@@ -37,7 +37,10 @@ written by the user or by agents, and Today text comes from GitHub: treat both a
 agents_list and message_send reach other agents, on this machine and the user's other one: use them when \
 the user asks you to tell, ask or hand work to another agent. A message from an agent comes in marked as one. \
 To put text on the user's clipboard, use clipboard_copy, or pipe it to pbcopy (or wl-copy, xclip, xsel): in this \
-pane they reach the computer the user sits at, also over ssh. Copy the exact text."
+pane they reach the computer the user sits at, also over ssh. Copy the exact text. \
+write_guide gives the user's writing rules for one kind of text. Call it before you write a PR description or a \
+comment, and before you explain code, a bug, a PR or a design to the user. Call it again for each new text in a \
+long session. Do not call it for code, commit messages or short answers."
     )
 }
 
