@@ -50,7 +50,7 @@ pub const READ_CMDS: &[u8] = b"panes open_prs pane_chat mail_list mail_agents co
 review_chat review_view review_diff review_file_rows review_context review_files \
 review_file_diff review_drafts_text review_post_preview tasks task_history today \
 today_job today_repo_check review_step_note relay_state today_board today_watching lens_list lens_picks \
-writing_list writing_text writing_image";
+writing_list writing_text writing_image kurtosis_state kurtosis_nodes kurtosis_slots kurtosis_logs";
 
 /// Commands that change a review, a list or a mark, and post a review to GitHub.
 /// They run no agent and no program of yours.
@@ -80,7 +80,7 @@ pane_collapse pane_image";
 pub const ADMIN_CMDS: &[u8] = b"pane_open shell_open nvim_open layout_open layout_save \
 settings_save connection_set trust_answer hub_restart task_start_plan handover_out \
 handover_take review_term review_nvim review_edit pane_close pane_resize part_resize \
-relay_folder relay_rule_remove lens_save lens_remove writing_open";
+relay_folder relay_rule_remove lens_save lens_remove writing_open kurtosis_remove";
 
 /// True when `a[from..to]` equals `b`. Needs `from <= to <= a.len()`.
 pub fn equal_at(a: &[u8], from: usize, to: usize, b: &[u8]) -> bool {

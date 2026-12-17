@@ -14,6 +14,9 @@ use switchboard_core::paths::Paths;
 use switchboard_core::remote::{Client, News};
 use tauri::{AppHandle, Emitter, Manager};
 
+#[cfg(not(mobile))]
+mod tunnel;
+
 struct AppSink {
     handle: AppHandle,
     /// The machine of this sink: true for the server.
@@ -484,6 +487,29 @@ fn open_url(url: &str) -> Res<()> {
         .map_err(|e| e.to_string())
 }
 
+/// A window of the app that shows a web page of this computer (`http://127.0.0.1:<port>`).
+#[cfg(not(mobile))]
+fn web_window(app: &AppHandle, url: &str, title: &str) -> Res<()> {
+    if !tunnel::is_local_link(url) {
+        return Err("Only a page of this computer opens in a window of the app.".into());
+    }
+    let parsed: tauri::Url = url.parse().map_err(|e| format!("{e}"))?;
+    static N: AtomicU64 = AtomicU64::new(0);
+    let label = format!("web-{}", N.fetch_add(1, Ordering::SeqCst));
+    let title: String = title.chars().filter(|c| !c.is_control()).take(120).collect();
+    let title = if title.trim().is_empty() { url.to_owned() } else { title };
+    tracing::info!(target: "sb::app", %url, "web window");
+    let app = app.clone();
+    // A window is built on its own thread: the handler must not wait for the event loop.
+    std::thread::spawn(move || {
+        let r = tauri::WebviewWindowBuilder::new(&app, label, tauri::WebviewUrl::External(parsed)).title(title).inner_size(1280.0, 860.0).build();
+        if let Err(err) = r {
+            tracing::warn!(target: "sb::app", %err, "the web window did not open");
+        }
+    });
+    Ok(())
+}
+
 /// Writes text to the clipboard of this computer, for a copy of a program in a pane
 /// (OSC 52, SPEC 29.11). It runs here, in remote mode too. A pane can only write
 /// the clipboard, never read it.
@@ -630,7 +656,7 @@ fn remember_machine(remote: bool) {
 /// to the backend. A test keeps this list short (SPEC 29).
 const LOCAL: &[&str] = &[
     "log", "open_url", "clip_write", "handover_check", "handover_in", "link_state", "link_reconnect", "machine_show", "machine_other", "app_restart",
-    "phone_pair_start", "phone_pair_wait", "phone_unpair",
+    "phone_pair_start", "phone_pair_wait", "phone_unpair", "port_url", "web_window",
 ];
 
 /// The one handler of every `invoke` of the window.
@@ -688,6 +714,33 @@ fn handle(invoke: tauri::ipc::Invoke) -> bool {
                     .and_then(|r| r)
                     .map_err(Into::into)
             });
+        }
+        // A web page of the machine shown, such as Dora (SPEC 43.3): on the server,
+        // through an ssh tunnel from here.
+        "port_url" => {
+            let port = args.get("port").and_then(Value::as_u64).and_then(|p| u16::try_from(p).ok()).filter(|p| *p > 0);
+            let host = backend.shown_remote().map(|r| (r.host.clone(), r.phone.is_some()));
+            invoke.resolver.respond_async(async move {
+                let r: Res<String> = match (port, host) {
+                    (None, _) => Err("no port".into()),
+                    (Some(port), None) => Ok(format!("http://127.0.0.1:{port}")),
+                    (Some(_), Some((_, true))) => Err("A phone can't open a page of the server.".into()),
+                    #[cfg(not(mobile))]
+                    (Some(port), Some((h, false))) => tauri::async_runtime::spawn_blocking(move || tunnel::remote(&h, port)).await.map_err(|e| e.to_string()).and_then(|r| r),
+                    #[cfg(mobile)]
+                    (Some(_), Some(_)) => Err("A phone can't open a page of the server.".into()),
+                };
+                r.map(|u| json!(u)).map_err(Into::into)
+            });
+        }
+        // Opens a web page of this computer in a window of the app. The page gets no
+        // commands of the app: it is not the app's own page.
+        "web_window" => {
+            #[cfg(not(mobile))]
+            let r = web_window(webview.app_handle(), &text("url"), &text("title"));
+            #[cfg(mobile)]
+            let r: Res<()> = Err("A phone has no windows.".into());
+            invoke.resolver.respond(r.map(|_| Value::Null).map_err(Into::into))
         }
         "clip_write" => {
             let t = text("text");
@@ -920,6 +973,8 @@ pub fn start() {
             // Review runs have process groups of their own: no terminal signal and
             // no watchdog reaches them after a quit. A remote hub keeps its runs.
             if let tauri::RunEvent::Exit = event {
+                #[cfg(not(mobile))]
+                tunnel::close_all();
                 if let Some(b) = app.try_state::<Arc<Backend>>() {
                     if let Some(hub) = &b.local {
                         hub.stop_runs();
@@ -947,7 +1002,7 @@ mod tests {
             LOCAL,
             &[
                 "log", "open_url", "clip_write", "handover_check", "handover_in", "link_state", "link_reconnect", "machine_show", "machine_other", "app_restart",
-                "phone_pair_start", "phone_pair_wait", "phone_unpair",
+                "phone_pair_start", "phone_pair_wait", "phone_unpair", "port_url", "web_window",
             ]
         );
         for c in LOCAL {

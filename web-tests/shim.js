@@ -177,6 +177,13 @@ window.__TAURI__ = {
         // Plugins (SPEC 43): a check sets what gnomish-relay prints.
         case "relay_state": return window.__relay ? structuredClone(window.__relay) : { installed: false };
         case "relay_answer": case "relay_folder": case "relay_rule_remove": return { said: "Done." };
+        // Kurtosis (SPEC 43.3): a check sets the enclaves, the nodes, the slots and a log.
+        case "kurtosis_state": return window.__kurtosis ? structuredClone(window.__kurtosis) : { installed: false, why: "Docker isn't installed on this computer." };
+        case "kurtosis_nodes": return structuredClone(window.__kurtosisNodes || { uuid: args.uuid, nodes: [] });
+        case "kurtosis_slots": return structuredClone(window.__kurtosisSlots || { uuid: args.uuid, node: 1, head: 0, per_epoch: 8, slots: [] });
+        case "kurtosis_logs": return { uuid: args.uuid, service: args.service, running: true, lines: structuredClone(window.__kurtosisLogs?.[args.service] || []) };
+        case "kurtosis_remove": return { said: "Removed it." };
+        case "port_url": return `http://127.0.0.1:${args.port}`;
         // Lenses (SPEC 44): a check sets the library.
         case "lens_list": return structuredClone(window.__lenses || { lenses: [], broken: [], kinds: ["block_tree", "message_flow"] });
         case "lens_save": {

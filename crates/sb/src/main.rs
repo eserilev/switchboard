@@ -508,6 +508,13 @@ fn state(arg: &str) -> i32 {
     if arg == "turn" {
         with_transcript_text(&mut input);
     }
+    // A Bash command that names Kurtosis: the hub links the enclave it starts to this
+    // pane (SPEC 43.3).
+    if arg == "working" && input.get("tool_name").and_then(Value::as_str) == Some("Bash") {
+        if let Some(cmd) = input.pointer("/tool_input/command").and_then(Value::as_str) {
+            switchboard_core::hub_kurtosis::note_run(&Paths::from_env().home, &pane, cmd, now());
+        }
+    }
     // The end of a turn: messages from other agents that wait for this one go
     // in as the reason to go on (SPEC 40.4). Then the agent works, not waits.
     let mail = if arg == "turn" { mail_take(&pane) } else { None };

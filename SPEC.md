@@ -905,7 +905,7 @@ enabled = true                  # the `switchboard` MCP server in every agent pa
 context = ["~/packs/lighthouse"]   # shared notes: files, or folders of .md files
 ```
 
-`remote = "me@box"` links the window to the hub on that host too, `remote_off = true` opens the window on this computer (the machine rows of the rail set it, 29.13), and `remote_command` replaces the ssh command (29.1). `claude_fullscreen = true` keeps Claude Code's full-screen mode in Claude panes; the default is its normal mode, with history and a scroll bar (12).
+`remote = "me@box"` links the window to the hub on that host too, `remote_off = true` opens the window on this computer (the machine rows of the rail set it, 29.13), and `remote_command` replaces the ssh command (29.1). `claude_fullscreen = true` keeps Claude Code's full-screen mode in Claude panes; the default is its normal mode, with history and a scroll bar (12). `kurtosis = "<path>"` names the `kurtosis` program for Remove in the Kurtosis plugin when it is not on the hub's PATH (43.3).
 
 A missing file gives the defaults. An unknown key is an error with the key name.
 
@@ -1222,6 +1222,14 @@ Not tested yet:
 
 - Built: `lens.rs` (the files, the list, save, sources, picks), `hub_lens.rs` (the commands of 44.3.1) and the crate `lens-check` with its tests against plain models. The run: the prompt section, the args, the sources, `lens_run` and the `lenses` take check. The window: the Lenses screen with the library and the form (44.5). The review: the lens part of the inspector, the chip on a lens note, and the stale line on a lens edit, remove or pick (44.4). Add lens with Claude, a chat above the form (44.5). Not built yet: the stale mark on a source fetch, Try it, the chat on Edit, and cases (44.6). `models/lens.qnt` is done. Tested in units, not yet with a real `claude` run.
 - `lens-check` is proved in Lean with Aeneas (L1 to L4, 44.7): `proofs/LensCheck`, listed in `proofs/CRATES`.
+
+### 23.x Kurtosis (43.3), as built
+
+- The mockup has a Dora tab with Dora's page inside the window. The build opens Dora in its own window of the app (`web_window`), since the app's page allows no frames and a frame of an http page is mixed content. The Slots tab draws the strip and table of the mockup from the beacon API instead.
+- The mockup's Disk tile is Peers: Docker gives no size of an enclave without a slow `docker system df -v`.
+- The mockup's attestation and blob counts of a slot are not shown: they need each block, not its header.
+- Send to the pane is a message (`pane_say`), not a paste: it waits while the agent works.
+- Kurtosis is built in, as Gnomish Relay is. The plugin API of 43 is not built.
 
 ### 23.x Writing (45), as built so far
 
@@ -3733,7 +3741,7 @@ Window checks at phone width (390 × 844) and in landscape (844 × 390) in the h
 
 Asked for by the user on 2026-11-28: "we need a plugin section in switchboard, one of them is gnomish relay. from there i can manage permissions (like for imagine i want to enable all permissions always!!) and also see wow panels whats going on". The design: https://claude.ai/artifact/1n6c5HPmWyggmshZ9sgzyZ.
 
-A plugin is a program that Switchboard shows and steers from its own page. **Plugins** is a tab of the rail, after Work. The first plugin is Gnomish Relay, the desktop app that brings Claude into World of Warcraft (its SPEC 11.8). It is built in: the hub knows its commands. A plugin API for other programs comes later, when a second plugin exists.
+A plugin is a program that Switchboard shows and steers from its own page. **Plugins** is a tab of the rail, after Work. The first plugin is Gnomish Relay, the desktop app that brings Claude into World of Warcraft (its SPEC 11.8). The second is Kurtosis (43.3). Both are built in: the hub knows their commands. The side column lists both, and the main part shows the one you picked; the window keeps the pick for the next start. A plugin API for other programs comes later.
 
 ### 43.1 Gnomish Relay
 
@@ -3764,6 +3772,45 @@ The hub runs `gnomish-relay` with fixed words, never a shell, and waits at most 
 
 - `hub_plugins.rs`: `the_state_is_the_json_of_the_desktop_app_marked_installed`, `a_missing_program_is_not_installed_and_old_output_says_to_update`, `an_answer_runs_approve_or_deny_and_an_error_keeps_its_reason`, `a_folder_level_passes_the_folder_as_one_word`, `ids_levels_and_folders_that_read_as_flags_are_refused_before_any_run`. They run a fake `gnomish-relay` script.
 - `web-tests/checks.js`, "Plugins": the rail entry, the chats, a request and Approve, the folder levels and a level button, Delete of a rule, and the page with no program.
+
+### 43.3 Kurtosis
+
+Asked for by the user on 2026-12-17: a plugin that shows the Kurtosis enclaves that agents start, with Dora and "an easy way to see specific node logs". The design: https://claude.ai/artifact/G2NrMJ7nvXNx5r2JckVtvP.
+
+**Where the facts come from.** Docker, not the `kurtosis` CLI: its JSON is stable and its tables are not. The hub runs `docker` with fixed words (`hub_kurtosis.rs`), waits at most 10 s, and never runs a shell. `SB_DOCKER` names another program, for tests.
+
+- An enclave is a Docker network with the labels `com.kurtosistech.enclave-id` and `com.kurtosistech.enclave-name`; its time is the network's `Created`.
+- A service is a container with `com.kurtosistech.container-type=user-service`. `com.kurtosistech.id` is its name, and `com.kurtosistech.ports` its named ports (`http:4000/TCP/http,metrics:5054/TCP`). Docker's port bindings give the port on this computer.
+- A node is the `cl-N-`, `el-N-` and `vc-N-` services of the ethereum-package with the same N. The `http` port of `cl-N` is its beacon API.
+- Each node's head, sync distance and EL state come from `/eth/v1/node/syncing`, its finality from `/eth/v1/beacon/states/head/finality_checkpoints`, and its peers from `/eth/v1/node/peer_count`. A slot comes from `/eth/v1/beacon/headers?slot=N`: a 404 is a missed slot. `SLOTS_PER_EPOCH` comes from `/eth/v1/config/spec`. The hub calls them with HTTP/1.0 on 127.0.0.1 and waits 2 s for each.
+- Logs: `docker logs --timestamps --tail N`. Both streams are merged in time order, without terminal colours. The level of a line is the first level word in its first 80 characters (`INFO`, `WARN`, `ERRO`, `CRIT`, `DEBG`, geth's `ERROR[`, `level=debug`).
+
+**Who started an enclave.** The pane hook `sb state working` keeps each Bash command that names `kurtosis`, with its pane and time, in `~/.switchboard/kurtosis/runs.jsonl` (the last 200). An enclave goes to the last command that names it (`--enclave x`, `--enclave=x`, `enclave add --name x`). Else it goes to the last Kurtosis command with no name in the half hour before it, a run first (`kurtosis run`, `kurtosis-run`). Once known, the pane is kept in `~/.switchboard/kurtosis/panes.json` until the enclave is gone. An enclave whose pane ended is **left over**.
+
+| Command | Class (41.7) | Gives |
+|---|---|---|
+| `kurtosis_state()` | read | `installed` (false with no docker, and `why`), `engine`, `remove` (the hub found `kurtosis`), `error`, and each enclave: uuid, name, age, pane, pane label, `pane_alive`, state (running, stopped, empty), image of node 1's CL, nodes, tools (other services with their web ports) and services. |
+| `kurtosis_nodes(uuid)` | read | Each node's beacon answer, or its error. |
+| `kurtosis_slots(uuid)` | read | The last 32 slots, newest first, as the node with the highest head has them, with `per_epoch`. A slot more than 2 behind the head is kept, not asked again. |
+| `kurtosis_logs(uuid, service, lines)` | read | The last 1 to 2000 lines of the service. |
+| `kurtosis_remove(uuid)` | admin | `kurtosis enclave rm -f <name>`, waits 180 s. `kurtosis` is `SB_KURTOSIS`, else `kurtosis` in the config, else on the hub's PATH. |
+
+- A name or container id that reads as a flag is refused before any run.
+- In remote mode these run on the hub shown: the enclaves are those of the server.
+- Why Remove is admin: it deletes the data of a test. Agents start enclaves; only the user removes them, from this page.
+
+**Pages of an enclave.** Two app commands (they run in the app, in remote mode too, 29): `port_url(port)` gives `http://127.0.0.1:<port>` when the window shows this computer. When it shows the server, it opens an `ssh -N -L` tunnel to the same port there, through the host of the link, and gives the port here; a live tunnel is used again, and all end when the app quits. `web_window(url, title)` opens a page of this computer in a window of the app. Only `http://127.0.0.1:<port>` and `http://localhost:<port>` open; the page gets no commands of the app.
+
+**The page.**
+- **Side column.** Kurtosis with a lamp and the number of enclaves. Under it, while it shows: Enclaves, each with its lamp, name, pane, age and number of services, then "Left over · pane ended". A narrow window has a list box of the enclaves in the header instead.
+- **Header.** The enclave's name, Go to <pane> (a live pane only), Dora (a window of the app), Dora in browser, and Remove enclave…. Remove asks first: "Remove <name>? This stops and deletes its N services and all their data."
+- **Under it.** Who started it, its age, the running services and the image. Tiles: head slot with its epoch, finalized epoch, missed slots of the last 32, nodes in sync (within 2 slots of the highest head, and not syncing), and the fewest peers of a node.
+- **Nodes.** A row for each node: clients, head, finalized epoch, peers, state (Synced, Behind N, Syncing, EL offline, No answer) and CL, EL and VC buttons that open its logs. Then a button for each web port of the other services.
+- **Logs.** The services in node order, then the others. All, Warn + or Errors; Find; 200, 500 or 2000 lines; Following or Paused. Click picks a line, Shift-click a range; picking pauses the follow. Picked lines go to the pane that started the enclave with `pane_say` (a message, so it waits while the agent works), with where they come from and an optional note, in at most 7400 characters: the earliest lines are left out first, and the message says so. Copy puts them on the clipboard.
+- **Slots.** A strip of the last 32 slots, oldest first: missed ones short and red, the head gold. Then a table: slot, epoch, Proposed or Missed, proposer index and root.
+- The state is read every 4 s, the tab every 2 s (Slots every 6 s), and the nodes for the tiles every 6 s on the other tabs. A draw keeps the field you type in, its cursor and each scroll place.
+
+**Tests.** `kurtosis.rs`: the networks and containers of Docker, the ports, the nodes, the names in a command, who started an enclave, the levels of each client, the merge of the streams, a fake beacon API, and names that read as flags. `hub_kurtosis.rs`: the enclaves from a fake `docker`, no docker, the runs file. The app: links that open in a web window and the tunnel's ssh words. `web-tests/checks.js`, "Kurtosis": the side column, the stats and nodes, the log of a node, the levels, a range of lines and Send, Find, a long pick, Slots, Dora, Remove after a second click, a left over enclave and no Docker.
 
 ## 44. Lenses
 

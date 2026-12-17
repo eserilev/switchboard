@@ -2951,6 +2951,98 @@
     window.SB.setTab("board");
     await wait(50);
   }
+  // Kurtosis (SPEC 43.3): the enclaves, the nodes, a log to send to the pane, the
+  // slots, Dora in a window of the app, and Remove after a second click.
+  {
+    const $ = (s) => document.querySelector(s);
+    const all = (s) => [...document.querySelectorAll(s)];
+    const upto = async (ok) => { for (let i = 0; i < 40 && !ok(); i++) await wait(50); };
+    const svc = (name, ports = []) => ({ name, container: "abc123", image: `${name}:x`, running: true, ports });
+    window.__kurtosis = { installed: true, engine: true, remove: true, enclaves: [
+      { uuid: "u1", name: "ab-pr", created: 0, age: 2520, pane: "p8", pane_label: "pr-10811", pane_alive: true, state: "running", running: 6, image: "lighthouse:pr-10811",
+        nodes: [{ n: 1, cl: "cl-1-lighthouse-geth", cl_client: "lighthouse", el: "el-1-geth-lighthouse", el_client: "geth", vc: "vc-1-geth-lighthouse", beacon: 32001 },
+          { n: 2, cl: "cl-2-lighthouse-geth", cl_client: "lighthouse", el: "el-2-geth-lighthouse", el_client: "geth", vc: null, beacon: 32002 }],
+        tools: [{ name: "dora", running: true, ports: [{ name: "http", private: 8080, host: 32804, http: true }] }],
+        services: ["cl-1-lighthouse-geth", "el-1-geth-lighthouse", "vc-1-geth-lighthouse", "cl-2-lighthouse-geth", "el-2-geth-lighthouse"].map((n) => svc(n)).concat([svc("dora", [{ name: "http", private: 8080, host: 32804, http: true }])]) },
+      { uuid: "u2", name: "old-test", created: 0, age: 200000, pane: "p5", pane_label: null, pane_alive: false, state: "running", running: 1, image: null, nodes: [], tools: [], services: [svc("x")] },
+    ] };
+    window.__kurtosisNodes = { uuid: "u1", nodes: [{ n: 1, beacon: { head: 412, distance: 0, syncing: false, finalized: 50, peers: 3 } }, { n: 2, beacon: { head: 375, distance: 0, syncing: false, finalized: 46, peers: 1 } }] };
+    window.__kurtosisLogs = { "cl-1-lighthouse-geth": [
+      { at: 1, time: "14:02:11.004", level: "info", text: "Dec 17 14:02:11.004 INFO Synced slot: 410, peers: 3" },
+      { at: 2, time: "14:02:14.950", level: "warn", text: "Dec 17 14:02:14.950 WARN Peer downscored peer: 16Uiu2" },
+      { at: 3, time: "14:02:19.661", level: "error", text: "Dec 17 14:02:19.661 ERRO RPC error protocol: data_column_sidecars_by_root" },
+    ] };
+    window.__kurtosisSlots = { uuid: "u1", node: 1, head: 412, per_epoch: 8, slots: [
+      { slot: 412, proposed: true, proposer: 7, root: "0x27bd000000000091a0" }, { slot: 411, proposed: true, proposer: 3, root: "0x8a1f0000000000c4e2" },
+      { slot: 410, proposed: false, proposer: null, root: null }, { slot: 409, proposed: true, proposer: 12, root: "0x5e0200000000007d13" }] };
+    window.SB.setTab("plugins");
+    await upto(() => $('#view-plugins [data-plugin="kurtosis"]'));
+    $('#view-plugins [data-plugin="kurtosis"]').click();
+    await upto(() => $("#view-plugins .kttable tbody tr") && $("#view-plugins .ktchip.bad"));
+    check("Kurtosis lists the enclaves, and those whose pane ended apart", all("#view-plugins .ktenc").length === 2 && $("#view-plugins .kthead.bad").textContent.includes("Left over")
+      && $('#view-plugins .ktenc[aria-current="true"]')?.dataset.enc === "u1", $("#view-plugins .plside").textContent);
+    check("the enclave shows who started it, its stats and a row for each node", $("#view-plugins .ktmeta").textContent.includes("p8 · pr-10811")
+      && all("#view-plugins .ktstat .ktv")[0].textContent === "412" && all("#view-plugins .ktstat .ktv")[3].textContent === "1 / 2"
+      && all("#view-plugins .kttable tbody tr").length === 2 && $("#view-plugins .ktchip.bad").textContent === "Behind 37", $("#view-plugins .ktbody").textContent);
+    $('#view-plugins [data-log="cl-1-lighthouse-geth"]').click();
+    await upto(() => all("#view-plugins .ktline").length === 3);
+    check("CL of a node opens its log", $('#view-plugins .kttab[aria-selected="true"]').dataset.tab === "logs" && called("kurtosis_logs").at(-1)?.[1].service === "cl-1-lighthouse-geth"
+      && $('#view-plugins .ktsvc[aria-current="true"]').textContent === "cl-1-lighthouse-geth");
+    $('#view-plugins [data-level="error"]').click();
+    await wait(30);
+    check("Errors shows only the error lines", all("#view-plugins .ktline").length === 1 && $("#view-plugins .ktline").classList.contains("error"));
+    $('#view-plugins [data-level="all"]').click();
+    await wait(30);
+    const lines = all("#view-plugins .ktline");
+    lines[0].click();
+    await wait(30);
+    all("#view-plugins .ktline")[2].dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }));
+    await upto(() => $("#view-plugins .ktpicked"));
+    check("a click and a Shift-click pick a range of lines, and the follow stops", $("#view-plugins .ktpicked b").textContent === "3 lines picked" && all("#view-plugins .ktline.on").length === 3
+      && $("#view-plugins [data-follow]").getAttribute("aria-pressed") === "false");
+    const note = $("#kt-note");
+    note.value = "why the timeout?";
+    note.dispatchEvent(new Event("input", { bubbles: true }));
+    $("#view-plugins [data-send]").click();
+    await upto(() => called("pane_say").length);
+    const said = called("pane_say").at(-1)?.[1];
+    check("Send gives the lines to the pane that started the enclave, with where they come from and the note", said && said.id === "p8"
+      && said.text.startsWith("Log lines of cl-1-lighthouse-geth in the Kurtosis enclave ab-pr (14:02:11.004 to 14:02:19.661 UTC):")
+      && said.text.includes("ERRO RPC error") && said.text.endsWith("why the timeout?"), JSON.stringify(said));
+    const find = $("#kt-find");
+    find.focus();
+    find.value = "peer";
+    find.dispatchEvent(new Event("input", { bubbles: true }));
+    await wait(30);
+    check("Find keeps the lines with the text, and the field keeps its focus", all("#view-plugins .ktline").length === 2 && document.activeElement?.id === "kt-find");
+    const long = window.SBKurtosis.compose({ name: "e" }, "s", Array.from({ length: 400 }, (_, i) => ({ time: `t${i}`, text: "x".repeat(40) })), "");
+    check("a long pick is cut to fit one message, and says so", long.length <= 7400 && long.includes("earlier picked lines left out"));
+    $('#view-plugins [data-tab="slots"]').click();
+    await upto(() => all("#view-plugins .ktsq").length === 4);
+    check("Slots shows the last slots oldest first, a missed one apart", all("#view-plugins .ktsq.miss").length === 1 && all("#view-plugins .ktsq")[3].classList.contains("head")
+      && all("#view-plugins .kttable tbody tr")[2].textContent.includes("Missed") && $("#view-plugins .ktstripx").textContent.includes("8 slots an epoch"));
+    $("#view-plugins [data-dora]").click();
+    await upto(() => called("web_window").length);
+    const w = called("web_window").at(-1)?.[1];
+    check("Dora opens in a window of the app at its port", called("port_url").at(-1)?.[1].port === 32804 && w && w.url === "http://127.0.0.1:32804" && w.title === "Dora · ab-pr", JSON.stringify(w));
+    $("#view-plugins [data-remove]").click();
+    await upto(() => $("#view-plugins .ktconfirm"));
+    check("Remove asks first, with the name and what goes", !called("kurtosis_remove").length && $("#view-plugins .ktconfirm").textContent.includes("Remove ab-pr? This stops and deletes its 6 services"));
+    $("#view-plugins [data-really]").click();
+    await upto(() => called("kurtosis_remove").length);
+    check("the second click removes the enclave", called("kurtosis_remove").at(-1)?.[1].uuid === "u1");
+    $('#view-plugins [data-enc="u2"]').click();
+    await upto(() => $("#view-plugins .kttitle")?.textContent === "old-test");
+    check("a left over enclave says its pane ended and has no Go to pane", $("#view-plugins .ktmeta").textContent.includes("pane ended") && !$("#view-plugins [data-pane]"));
+    window.__kurtosis = null;
+    await window.SBKurtosis.refresh();
+    check("with no Docker the page says so", $("#view-plugins .plbody").textContent.includes("Docker isn't installed"));
+    $('#view-plugins [data-plugin="relay"]').click();
+    await wait(30);
+    check("Gnomish Relay comes back from the side column", !!$('#view-plugins [data-page="overview"]') && !$("#view-plugins .ktenc"));
+    window.SB.setTab("board");
+    await wait(50);
+  }
   // Lenses (SPEC 44): the library, a lens card, Add lens and Remove.
   {
     const $ = (s) => document.querySelector(s);

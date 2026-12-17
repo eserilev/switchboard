@@ -223,6 +223,11 @@ commands! {
     relay_answer(id: String, approve: bool) -> Value => |h| h.relay_answer(&id, approve);
     relay_folder(folder: String, level: String) -> Value => |h| h.relay_folder(&folder, &level);
     relay_rule_remove(id: String) -> Value => |h| h.relay_rule_remove(&id);
+    kurtosis_state() -> Value => |h| h.kurtosis_state();
+    kurtosis_nodes(uuid: String) -> Value => |h| h.kurtosis_nodes(&uuid);
+    kurtosis_slots(uuid: String) -> Value => |h| h.kurtosis_slots(&uuid);
+    kurtosis_logs(uuid: String, service: String, lines: u32) -> Value => |h| h.kurtosis_logs(&uuid, &service, lines);
+    kurtosis_remove(uuid: String) -> Value => |h| h.kurtosis_remove(&uuid);
     pane_input(id: String, data: String, binary: bool) -> () => |h| {
         // `binary` data (mouse reports) is one byte per char.
         let bytes: Vec<u8> = if binary { data.chars().map(|c| c as u8).collect() } else { data.into_bytes() };

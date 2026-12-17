@@ -41,6 +41,9 @@ pub struct Config {
     /// False (the default): they start in its normal mode, so the pane keeps its
     /// history and the window shows a scroll bar (SPEC 12).
     pub claude_fullscreen: bool,
+    /// The `kurtosis` program for Remove in the Kurtosis plugin (SPEC 43.3), when it
+    /// is not on the hub's PATH. `~` is the home folder.
+    pub kurtosis: Option<String>,
 }
 
 /// One repo's table, `[repos."owner/name"]` (SPEC 37).
@@ -292,6 +295,7 @@ impl Default for Config {
             remote_off: false,
             remote_command: None,
             claude_fullscreen: false,
+            kurtosis: None,
         }
     }
 }

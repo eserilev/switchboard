@@ -1,12 +1,15 @@
-// Plugins (SPEC 43): programs that Switchboard shows and steers. The first one is
-// Gnomish Relay, which brings agents into World of Warcraft. The hub runs
-// `gnomish-relay` and gives its state as JSON; this file draws it and sends answers.
+// Plugins (SPEC 43): programs that Switchboard shows and steers. Gnomish Relay brings
+// agents into World of Warcraft: the hub runs `gnomish-relay` and gives its state as
+// JSON; this file draws it and sends answers. Kurtosis (kurtosis.js) shows the
+// enclaves of the machine. The side column lists both; the main part is the one picked.
 
 (() => {
   const { invoke, esc, toast, $ } = window.SB;
 
   // `page`: overview or permissions. `v`: the last state. `adding`: the Add folder box is open.
-  const D = { page: "overview", v: null, error: null, timer: null, busy: false, adding: false };
+  // `plugin`: relay or kurtosis, kept for the next start.
+  const D = { page: "overview", v: null, error: null, timer: null, busy: false, adding: false, plugin: localStorage.getItem("sb.plugin") === "kurtosis" ? "kurtosis" : "relay" };
+  const K = () => window.SBKurtosis;
   const view = () => $("#view-plugins");
   const LEVELS = [["chat", "Chat picks"], ["ask", "Ask"], ["auto-edit", "Auto-edit"], ["full-auto", "Full-auto"]];
   const STATE = { working: "Working", "your-turn": "Your turn", error: "Error" };
@@ -21,7 +24,7 @@
     } catch (e) {
       D.error = String(e);
     }
-    if (!view().hidden) draw();
+    if (!view().hidden && D.plugin === "relay") draw();
   }
 
   // The folders of the table: each with a level, then each that a chat uses.
@@ -39,9 +42,11 @@
     const lamp = !v?.installed ? "off" : up ? "on" : "down";
     const word = !v?.installed ? "Not installed" : up ? "Connected" : "Stopped";
     const sub = (page, label) => `<button type="button" class="plsub" data-page="${page}" ${D.page === page ? 'aria-current="page"' : ""}>${label}</button>`;
+    const relay = D.plugin === "relay";
     return `<aside class="plside"><div class="plhead">Plugins</div>
-      <div class="plitem" aria-current="true"><i class="pllamp ${lamp}"></i><span class="plname">Gnomish Relay</span><span class="plword ${lamp}">${word}</span></div>
-      <div class="plsubs">${sub("overview", "Overview")}${sub("permissions", "Permissions")}</div></aside>`;
+      <button type="button" class="plitem" data-plugin="relay" aria-current="${relay}"><i class="pllamp ${lamp}"></i><span class="plname">Gnomish Relay</span><span class="plword ${lamp}">${word}</span></button>
+      ${relay ? `<div class="plsubs">${sub("overview", "Overview")}${sub("permissions", "Permissions")}</div>` : ""}
+      ${K() ? K().item(!relay) : ""}</aside>`;
   }
 
   function chatRows(chats) {
@@ -93,9 +98,34 @@
     return D.page === "permissions" ? permissions(v) : overview(v);
   }
 
+  // A draw keeps the field you type in, its cursor, and where each part was scrolled.
+  function paint(html) {
+    const v = view();
+    const a = document.activeElement;
+    const focus = a && v.contains(a) && a.id ? { id: a.id, s: a.selectionStart, e: a.selectionEnd } : null;
+    const scrolls = [".plbody", ".ktlog", ".plside", ".ktsvcs"].map((s) => [s, v.querySelector(s)?.scrollTop || 0]);
+    v.innerHTML = html;
+    for (const [s, top] of scrolls) { const el = v.querySelector(s); if (el) el.scrollTop = top; }
+    if (focus) {
+      const el = document.getElementById(focus.id);
+      if (el) {
+        el.focus();
+        try { if (focus.s != null) el.setSelectionRange(focus.s, focus.e); } catch { /* a select has no cursor */ }
+      }
+    }
+  }
+
   function draw() {
+    if (D.plugin === "kurtosis" && K()) {
+      paint(`${side()}${K().main()}`);
+      return K().after();
+    }
     const title = D.page === "permissions" ? "Permissions" : "Gnomish Relay";
-    view().innerHTML = `${side()}<div class="plmain"><header class="head plbar"><h1>${title}</h1><span class="sp"></span><button type="button" class="btn small" data-refresh>Refresh</button></header><div class="plbody">${body()}</div></div>`;
+    paint(`${side()}<div class="plmain"><header class="head plbar"><h1>${title}</h1><span class="sp"></span><button type="button" class="btn small" data-refresh>Refresh</button></header><div class="plbody">${body()}</div></div>`);
+  }
+
+  function redraw() {
+    if (!view().hidden) draw();
   }
 
   async function act(cmd, args) {
@@ -114,6 +144,14 @@
   function onClick(e) {
     const b = e.target.closest("button");
     if (!b) return;
+    if (b.dataset.plugin) {
+      D.plugin = b.dataset.plugin;
+      localStorage.setItem("sb.plugin", D.plugin);
+      if (D.plugin === "kurtosis") K()?.enter();
+      else K()?.leave();
+      return draw();
+    }
+    if (D.plugin === "kurtosis" && K()?.onClick(e, b)) return;
     if (b.dataset.page) { D.page = b.dataset.page; return draw(); }
     if ("refresh" in b.dataset) return refresh();
     if (b.dataset.approve) return act("relay_answer", { id: b.dataset.approve, approve: true });
@@ -136,11 +174,13 @@
   function enter() {
     draw();
     refresh();
+    if (D.plugin === "kurtosis") K()?.enter();
     clearInterval(D.timer);
     D.timer = setInterval(refresh, 3000);
   }
 
   function leave() {
+    K()?.leave();
     clearInterval(D.timer);
     D.timer = null;
   }
@@ -150,8 +190,9 @@
   const attach = () => {
     view().addEventListener("click", onClick);
     view().addEventListener("submit", onSubmit);
+    for (const t of ["input", "change"]) view().addEventListener(t, (e) => { if (D.plugin === "kurtosis") K()?.onInput(e); });
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", attach);
   else attach();
-  window.SBPlugins = { D, draw: enter, leave, refresh, count };
+  window.SBPlugins = { D, draw: enter, leave, refresh, count, redraw };
 })();

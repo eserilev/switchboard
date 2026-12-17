@@ -1851,7 +1851,7 @@ async function showMachine(remote) {
   window.SBTasks?.machine(now.tasks);
   window.SBToday?.machine(now.today);
   window.SBWriting?.machine();
-  for (const x of [window.SBPlugins, window.SBLenses]) if (x) x.D.v = null;
+  for (const x of [window.SBPlugins, window.SBLenses, window.SBKurtosis]) if (x) x.D.v = null;
   drawConn();
   if (!["board", "tasks", "today"].includes(S.tab)) setTab("board", true);
   drawBoard();
