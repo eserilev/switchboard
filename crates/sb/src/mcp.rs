@@ -299,9 +299,29 @@ pub fn pane_request(name: &str, args: &Value, pane: Option<String>) -> Option<Re
     Some(Request::Task { pane, op })
 }
 
+/// A guide for a comment or a PR description, with the user's voice samples when the
+/// hub has read them. The other kinds are not the user's own words on GitHub.
+fn with_voice(guide: String, kind: &str, home: &Path) -> String {
+    let kind = kind.trim().to_lowercase();
+    if kind != "comment" && kind != "pr" {
+        return guide;
+    }
+    match switchboard_core::voice::read(home).map(|v| switchboard_core::voice::section(&v, &kind)) {
+        Some(s) if !s.is_empty() => format!("{guide}\n\n{s}"),
+        _ => guide,
+    }
+}
+
+/// `handle_pane_with` with no voice samples.
+#[cfg(test)]
+pub fn handle_pane(msg: &Value, pane: Option<String>, writing: &Path, call: &dyn Fn(Request) -> Result<String, String>) -> Option<Value> {
+    handle_pane_with(msg, pane, writing, Path::new("/none"), call)
+}
+
 /// Handles one JSON-RPC message of `sb mcp --pane`. `call` sends a request and
 /// returns the reply line. `writing` is the folder of the user's own writing kinds.
-pub fn handle_pane(msg: &Value, pane: Option<String>, writing: &Path, call: &dyn Fn(Request) -> Result<String, String>) -> Option<Value> {
+/// `home` is the Switchboard home, with the user's voice samples (SPEC 36.10).
+pub fn handle_pane_with(msg: &Value, pane: Option<String>, writing: &Path, home: &Path, call: &dyn Fn(Request) -> Result<String, String>) -> Option<Value> {
     let id = msg.get("id")?.clone();
     let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
     let result = match method {
@@ -321,8 +341,9 @@ pub fn handle_pane(msg: &Value, pane: Option<String>, writing: &Path, call: &dyn
             let args = msg.pointer("/params/arguments").cloned().unwrap_or(json!({}));
             let (text, error) = match pane_request(name, &args, pane) {
                 None if name == "write_guide" => {
-                    match switchboard_core::writing::guide(writing, args.get("kind").and_then(Value::as_str).unwrap_or("")) {
-                        Ok(t) => (t, false),
+                    let kind = args.get("kind").and_then(Value::as_str).unwrap_or("");
+                    match switchboard_core::writing::guide(writing, kind) {
+                        Ok(t) => (with_voice(t, kind, home), false),
                         Err(e) => (e, true),
                     }
                 }
@@ -357,7 +378,8 @@ pub fn handle_pane(msg: &Value, pane: Option<String>, writing: &Path, call: &dyn
 /// `sb mcp --pane`: the server of an agent pane. `SB_PANE` says which pane.
 pub fn serve_pane() -> i32 {
     let pane = std::env::var("SB_PANE").ok().filter(|p| !p.is_empty());
-    let writing = switchboard_core::writing::dir(&switchboard_core::paths::Paths::from_env());
+    let paths = switchboard_core::paths::Paths::from_env();
+    let writing = switchboard_core::writing::dir(&paths);
     let call = |req: Request| -> Result<String, String> {
         // Messages may go to the server over ssh (SPEC 40).
         if matches!(req, Request::Mail(_)) {
@@ -371,7 +393,7 @@ pub fn serve_pane() -> i32 {
         let Ok(msg) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
-        if let Some(reply) = handle_pane(&msg, pane.clone(), &writing, &call) {
+        if let Some(reply) = handle_pane_with(&msg, pane.clone(), &writing, &paths.home, &call) {
             let _ = writeln!(out, "{reply}");
             let _ = out.flush();
         }
@@ -526,6 +548,24 @@ mod tests {
         let r = handle_pane(&json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}), Some("p1".into()), Path::new("/none"), &|_| Ok(String::new())).unwrap();
         let names: Vec<&str> = r["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(names, ["task_list", "task_show", "task_add", "task_note", "task_status", "today_list", "today_item", "board_list", "agents_list", "message_send", "clipboard_copy", "write_guide"]);
+    }
+
+    #[test]
+    fn write_guide_adds_the_voice_to_comments_and_prs_only() {
+        let home = std::env::temp_dir().join(format!("sb-voice-mcp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        let v = switchboard_core::voice::Voice { at: 1, login: "me".into(), comments: vec!["we can drop this clone".into()], prs: vec!["Do cheap checks first.".into()] };
+        switchboard_core::voice::save(&home, &v).unwrap();
+        let no = |_: Request| -> Result<String, String> { panic!("write_guide sent a request") };
+        let ask = |kind: &str| {
+            let r = handle_pane_with(&json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"write_guide","arguments":{"kind":kind}}}), None, Path::new("/none"), &home, &no).unwrap();
+            r["result"]["content"][0]["text"].as_str().unwrap().to_owned()
+        };
+        assert!(ask("comment").contains("we can drop this clone"));
+        assert!(ask("PR").contains("Do cheap checks first."));
+        assert!(!ask("explain").contains("The user's voice"), "an explanation is for the user, not in their voice");
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

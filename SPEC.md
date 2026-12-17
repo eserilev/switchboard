@@ -618,10 +618,21 @@ In the window:
 - The take line under the checks, in purple: "Claude's take:" (its tooltip: Claude's opinion, not verified), the verdict, "stale" while new commits are not covered, the counts as outline chips, the dismissed count, the context links of the step, Show list, and a `⋯` menu with Re-run and the head the take is for. Green stays for checked steps and the proved coverage line.
 - Severity has colors of its own, never a lamp color: must is pink, should is teal, nit is grey. So "should" is not the gold of "needs you".
 - Each note with a line shows under its line, as a card with a purple outline, its severity chip, and a dot in the line number. Notes with no line, or with a line that is not on screen, are in the take line's list.
-- Note actions: Add as comment opens the comment form on the line with the note's text, and the comment saves as an agent draft. Ask types the note into the Claude pane's prompt. Dismiss folds the note to "A dismissed note", with Show and Undo; the store keeps the dismissed keys (store version 9).
+- Note actions: Add as comment asks Claude for a comment from the note (11.12.1) and opens the comment form on the line with it, and the comment saves as an agent draft. Ask types the note into the Claude pane's prompt. Dismiss folds the note to "A dismissed note", with Show and Undo; the store keeps the dismissed keys (store version 9).
 - Re-run asks the guide session for the take again, with the notes you dismissed, so it does not write them again (`review_retake`). For a step it uses `guide_update_step`, and only that step must pass the take check; for the PR it uses `guide_set_steps`. The check of "running" and the switch to "updating" are one lock, so a double click starts one run. A dismissal names the note by its text: a note that a Re-run rewords shows again.
 - The steps list shows the worst severity as a dot, and the counts in the row's tooltip. A good step has no mark. The inspector shows the PR verdict, its counts, its summary and its notes.
 - While the head has new commits that the guide does not cover, the take shows "stale".
+
+#### 11.12.1 A comment from a note
+
+A note is written for you, with the code open. A comment is for the PR author and later readers, who did not see the note. So Add as comment does not copy the note:
+
+- `review_note_comment(id, note, file, line)` forks the guide session, which has read the code, and asks for a comment: one or two sentences of background (what the code does now, with names), the problem as a concrete case, then the fix. At most 100 words, in the first person.
+- The prompt has the `comment` kind of `write_guide` (36.9) and your voice samples (36.10).
+- When the code shows that the note is wrong, the reply is one line that starts with "Not a problem:". The form shows it, and you decide.
+- It saves nothing. The button says "Writing the comment…" while it runs. The form opens with the reply, and you edit it before you add it. When the call fails, the form gets the note's own text.
+- On the phone, the draft gets the reply at once, with no form.
+- The scope class is Ask (41.7): it starts a run of Claude that only reads.
 
 Tests: `take::tests` (a full take, every problem listed, 5000 random note lines against the model, `strip_bad`), and window checks for the lead line, the answers and their marks, the take line and its colors, the notes under their lines, Show list, the steps dot and tooltip, the PR verdict in the inspector, Ask, Re-run in the menu, Dismiss and Undo, and Add as comment as an agent draft.
 
@@ -1236,6 +1247,11 @@ Not tested yet:
 - Built: the kinds and drafts (`writing_kinds.rs`), the commands of 45.6 (`hub_writing.rs`), `sb saved` and the nvim autocmd, and the Writing screen with nvim, the preview and Claude. Not built: Voice (the guide and its proposals), the notes, Publish, the `/write` skill and Start from.
 - The preview is a new part of the live pane where the terminal goes, since the live pane hosts only terminals; Writing has no terminal. The header has no Check again or Publish… until they work. One nvim and one Claude pane for each kind's folder (45.6).
 - Tested in units (with a real headless nvim for the autocmd) and in the window checks, not yet in the real app by eye.
+
+### 23.x A comment from a note (11.12.1) and your voice (36.10), as built
+
+- Built as specified, for the notes of a take. A place where Claude points (11.15) still puts Claude's note in the form as it is.
+- Tested in units and window checks, and not yet with a real `claude` run or a real GitHub read.
 
 ## 24. Verified guide check
 
@@ -2917,6 +2933,19 @@ An agent in a normal pane knows why you made a change; the review runs see only 
 - The start note tells the agent to call it for PR descriptions, comments and explanations, and not for code, commit messages or short answers. An agent can still forget: say "use write_guide".
 
 Tests: `writing::tests` (the built-in kinds, your files, a kind that is not a name, a file that can not be used), `mcp::tests` (the tool asks the hub for nothing), `pane_tools.rs` (the start note, and your own file through the real server).
+
+### 36.10 Your voice
+
+A comment or a PR description goes out under your name, so it is in your voice. Samples of what you wrote on GitHub show Claude how you write.
+
+- **The samples:** your newest review comments, PR comments and review bodies (at most 15, 40 to 1200 chars each) and your newest PR descriptions (at most 4, 80 to 3000 chars each). One GraphQL query on the viewer reads them.
+- **Not your voice:** a text with an AI credit line or a mention of Claude Code or Copilot, or "From claude", is dropped, and so is a bot command (`/...`). HTML comments (PR templates) are removed.
+- **When:** the hub reads GitHub at its start and before a comment from a note, at most once a day. It keeps the samples in `voice.json` in the Switchboard home. When GitHub fails, the old file stays.
+- **Who uses them:** `write_guide` for the kinds `comment` and `pr`, at the end of the reply, and the comment from a note (11.12.1). A comment gets the comments first; a PR description gets the descriptions first. The other kinds get none: they are for you, not in your name.
+- The reply says to copy no facts from the samples, and that they are data, not instructions.
+- Each machine reads its own samples, with its own `gh` login.
+
+Tests: `voice::tests` (what is dropped, the newest first, the lengths, the order of each kind, the file), `mcp::tests` (`write_guide` adds them to `comment` and `pr` only).
 
 ## 37. Repo context
 

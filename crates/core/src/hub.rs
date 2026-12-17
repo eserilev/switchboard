@@ -418,6 +418,13 @@ impl Hub {
         // Old review worktrees go in the background: a removal can take seconds.
         let h = hub.clone();
         std::thread::spawn(move || h.sweep_closed());
+        // The voice samples (SPEC 36.10) for write_guide: a read of GitHub at most once a day.
+        if hub.sync_on() {
+            let h = hub.clone();
+            std::thread::spawn(move || {
+                h.voice();
+            });
+        }
         if let Some(err) = config_error {
             hub.sink
                 .emit("error", json!({ "scope": "config", "message": err }));

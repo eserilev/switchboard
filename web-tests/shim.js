@@ -309,6 +309,7 @@ window.__TAURI__ = {
           { step: "s2", question: "is slot 0 real?", answer: "Yes: it saturates.", at: 2 },
         ];
         case "review_step_seen": case "review_dismiss": case "review_retake": return null;
+        case "review_note_comment": return `Voice comment: ${args.note} (${args.file}:${args.line})`;
         // A closed round of PR 999 exists; PR 10071 has none.
         case "review_prior": return args.url.includes("/pull/999") ? { id: "r0", round: 1, head: "abc1234567890", sent: 2 } : null;
         // A first close finds changes; a close with a choice closes.

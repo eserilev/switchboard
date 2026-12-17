@@ -60,6 +60,7 @@ pub mod today;
 pub mod today_issues;
 pub mod today_notes;
 pub mod today_sweep;
+pub mod voice;
 pub mod writing;
 pub mod writing_kinds;
 pub mod writing_sync;

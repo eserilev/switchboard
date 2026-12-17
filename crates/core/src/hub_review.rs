@@ -2367,6 +2367,62 @@ impl Hub {
         Ok(())
     }
 
+    /// A PR comment from a note of the guide, in the user's voice (SPEC 11.12.1). A fork
+    /// of the guide session writes it: it has read the code. It saves nothing: the window
+    /// puts the text in the comment form, and you edit it before you add it.
+    pub fn review_note_comment(&self, id: &str, note: &str, file: &str, line: u32) -> Res<String> {
+        let (tree, session) = {
+            let r = self.reviews.lock().unwrap();
+            let r = r.get(id).ok_or("no such review")?;
+            (PathBuf::from(&r.row.tree), r.row.guide_session.clone())
+        };
+        let session = session.ok_or("the guide session has not started")?;
+        let note: String = note.trim().chars().take(4000).collect();
+        if note.is_empty() {
+            return Err("the note is empty".into());
+        }
+        let guide = crate::writing::guide(&crate::writing::dir(&self.paths), "comment")?;
+        let voice = self.voice().map(|v| crate::voice::section(&v, "comment")).unwrap_or_default();
+        let prompt = note_comment_prompt(&note, file, line, &guide, &voice);
+        let config = self.config();
+        let env = connections::env(&config, &self.active_connection())?;
+        let specs = spec_dirs(&config);
+        let run = Run {
+            cwd: &tree,
+            prompt: &prompt,
+            resume: Some(&session),
+            fork: true,
+            env: &env,
+            mcp: None,
+            dirs: &specs,
+            web: &config.review.web_domains,
+            search: config.review.web_search,
+            context: &crate::repo_context::for_dir(&config, self.paths.config.parent().unwrap_or(Path::new(".")), &tree).text,
+            lean: config.review.lean_prompt,
+        };
+        match review::run(&run, |_| {})? {
+            Stream::Result { text, error: false, .. } => Ok(comment_text(&text)),
+            Stream::Result { text, .. } => Err(text),
+            _ => Err("no result".into()),
+        }
+    }
+
+    /// The user's voice samples (SPEC 36.10): the file when it is fresh, else a new read
+    /// of GitHub. When GitHub fails, the old file, if there is one.
+    pub fn voice(&self) -> Option<crate::voice::Voice> {
+        let old = crate::voice::read(&self.paths.home);
+        if old.as_ref().is_some_and(|v| crate::voice::fresh(v, now() as i64)) {
+            return old;
+        }
+        match crate::voice::fetch(&*self.gh(), now() as i64) {
+            Ok(v) => {
+                let _ = crate::voice::save(&self.paths.home, &v);
+                Some(v)
+            }
+            Err(_) => old,
+        }
+    }
+
     pub fn review_pin_edit(&self, id: &str, pin: i64, text: Option<String>) -> Res<()> {
         {
             let store = self.store.lock().unwrap();
@@ -3662,6 +3718,36 @@ fn commit_lines(dir: &Path, base: &str, head: &str) -> Vec<CommitLine> {
 /// page that did not load is not a silent gap in the guide. Other refused calls,
 /// such as a Bash command that is not on the list, are only in the log: the agent
 /// tries another way, and you cannot fix them in the config.
+/// The prompt of `review_note_comment`. The guide and the voice are the user's rules
+/// and samples; the note is Claude's own.
+fn note_comment_prompt(note: &str, file: &str, line: u32, guide: &str, voice: &str) -> String {
+    format!(
+        "Turn your note below into a PR review comment. The user posts it under their own name, on {file} line {line}.\n\n\
+Your note: \"{note}\"\n\n\
+You wrote the note for the reviewer, who had the code open. The comment is for the PR author and for later readers. \
+They did not see the note, and they do not know which code it is about.\n\n\
+- Check the note against the code first. If the code shows that the note is wrong, reply with one line that starts with \"Not a problem:\" and says why.\n\
+- Start with one or two sentences of background: what the code does now, with the names of the functions, types or limits.\n\
+- Then the problem as a concrete case: who does what, and what goes wrong.\n\
+- Then the fix you suggest.\n\
+- At most 100 words. Markdown. No heading, no greeting, no sign-off.\n\n\
+Reply with the comment only.\n\n{guide}\n\n{voice}"
+    )
+    .trim_end()
+    .to_owned()
+}
+
+/// The reply of a comment run, with no code fence around all of it, at most 3000 chars.
+fn comment_text(reply: &str) -> String {
+    let t = reply.trim();
+    // A fence around the whole reply: drop its two lines.
+    let t = match (t.starts_with("```"), t.ends_with("```"), t.split_once('\n')) {
+        (true, true, Some((_, rest))) if t.matches("```").count() == 2 => rest.trim_end_matches('`').trim(),
+        _ => t,
+    };
+    t.chars().take(3000).collect()
+}
+
 fn refused_note(denied: &[String]) -> Option<String> {
     let web: Vec<&str> = denied
         .iter()
@@ -3690,6 +3776,25 @@ fn spec_dirs(config: &crate::config::Config) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn note_comment_prompt_has_the_note_line_guide_and_voice() {
+        let p = note_comment_prompt("cap per builder", "a.rs", 12, "GUIDE", "VOICE");
+        assert!(p.starts_with("Turn your note"), "the prompt does not start with a flag");
+        assert!(p.contains("a.rs line 12") && p.contains("\"cap per builder\""));
+        assert!(p.find("GUIDE").unwrap() < p.find("VOICE").unwrap());
+        assert!(!note_comment_prompt("n", "a.rs", 1, "G", "").ends_with(char::is_whitespace));
+    }
+
+    #[test]
+    fn comment_text_drops_a_fence_around_the_whole_reply() {
+        assert_eq!(comment_text("  plain text \n"), "plain text");
+        assert_eq!(comment_text("```markdown\nWe queue it.\n```"), "We queue it.");
+        assert_eq!(comment_text("```\nWe queue it.\n```"), "We queue it.");
+        let two = "```rust\na\n```\nand\n```rust\nb\n```";
+        assert_eq!(comment_text(two), two, "two blocks stay");
+        assert_eq!(comment_text(&"x".repeat(4000)).len(), 3000);
+    }
 
     #[test]
     fn rel_ok_keeps_a_path_inside_its_folder() {

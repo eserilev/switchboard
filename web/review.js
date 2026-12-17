@@ -563,19 +563,37 @@
     else if (b.dataset.tundo !== undefined) call("review_dismiss", { id: r.id, note: key, on: false }).catch(() => {});
     else if (b.dataset.tshow !== undefined) { (l.shownNotes ||= new Set()).add(key); drawDiff(r); drawTake(r); window.SBInsp.refresh(true); }
     else if (b.dataset.task !== undefined) typeInto(r.id, `${n.file ? `${n.file}${n.line ? `:${n.line}` : ""} ` : ""}Your note: "${n.text}" `);
-    else if (b.dataset.tadd !== undefined) addNote(r, n);
+    else if (b.dataset.tadd !== undefined) addNote(r, n, b);
     return true;
   }
 
-  // Add as comment: the comment form on the note's line, with its text, so you edit
-  // it first. It saves as an agent draft.
-  function addNote(r, n) {
+  // Add as comment: Claude writes a comment from the note, in your voice and with the
+  // background a reader needs (review_note_comment), and the comment form opens on the
+  // note's line with it, so you edit it first. When that fails, the form gets the
+  // note's own text. It saves as an agent draft.
+  async function addNote(r, n, b) {
     const l = local(r.id);
-    const d = l.diff.get(diffKey(r));
-    const sec = d?.sections?.find((x) => (n.side === "old" ? x.old_path || x.path : x.path) === n.file);
-    const drawn = sec && $(`#rdiff [data-cm][data-sec="${d.sections.indexOf(sec)}"][data-side="${n.side}"][data-n="${n.line}"]`);
-    if (!drawn) { toast("This line is not on screen. Open its file or show the hidden lines, then add the comment."); return; }
-    l.compose = { sec: sec.path, path: n.file, side: n.side, start: n.line, line: n.line, text: n.text, fromTake: n.key };
+    const place = () => {
+      const d = l.diff.get(diffKey(r));
+      const sec = d?.sections?.find((x) => (n.side === "old" ? x.old_path || x.path : x.path) === n.file);
+      const drawn = sec && $(`#rdiff [data-cm][data-sec="${d.sections.indexOf(sec)}"][data-side="${n.side}"][data-n="${n.line}"]`);
+      return drawn ? sec : null;
+    };
+    const gone = () => toast("This line is not on screen. Open its file or show the hidden lines, then add the comment.");
+    if (!place()) { gone(); return; }
+    if (l.writing?.has(n.key)) return;
+    (l.writing ||= new Set()).add(n.key);
+    if (b) { b.disabled = true; b.textContent = "Writing the comment…"; }
+    let text = n.text;
+    try {
+      const t = await call("review_note_comment", { id: r.id, note: n.text, file: n.file, line: n.line });
+      if (typeof t === "string" && t.trim()) text = t.trim();
+    } catch { /* call shows the error: the form gets the note's text */ }
+    l.writing.delete(n.key);
+    if (b?.isConnected) { b.disabled = false; b.textContent = "Add as comment"; }
+    const sec = place();
+    if (!sec) { gone(); return; }
+    l.compose = { sec: sec.path, path: n.file, side: n.side, start: n.line, line: n.line, text, fromTake: n.key };
     drawDiff(r);
     $("#rctext")?.focus();
   }

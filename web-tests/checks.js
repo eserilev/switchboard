@@ -597,9 +597,11 @@
   check("Show opens a dismissed note again, with Undo", !!$("#rdiff .tnote .sev-must") && !!$("#rdiff .tnote [data-tundo]") && !window.__errors.length, JSON.stringify(window.__errors));
   window.__emit("review", window.__data.reviews[0]);
   await wait(150);
+  window.__calls.length = 0;
   $("#rdiff .tnote [data-tadd]").click();
   await wait(100);
-  check("Add as comment opens the form on the line with the note's text", $("#rcform .cat")?.textContent.includes("gloas.rs:11") && $("#rctext").value.includes("saturates"));
+  check("Add as comment asks Claude for a comment from the note, on its line", called("review_note_comment")[0]?.[1].line === 11 && called("review_note_comment")[0][1].file.endsWith("gloas.rs") && called("review_note_comment")[0][1].note.includes("saturates"), JSON.stringify(called("review_note_comment")));
+  check("Add as comment opens the form on the line with Claude's comment", $("#rcform .cat")?.textContent.includes("gloas.rs:11") && $("#rctext").value.startsWith("Voice comment:") && $("#rctext").value.includes("saturates"), $("#rctext")?.value);
   window.__calls.length = 0;
   $("#rcform").requestSubmit();
   await wait(150);

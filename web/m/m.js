@@ -296,8 +296,16 @@
       const n = notesOf(r, s.id, s.take).find((x) => x.key === key);
       if (!n?.line || !n.file) return fail("This note has no line.");
       const d = S.diff.get(`${r.id}|${s.id}|${r.head}`);
+      // Claude writes the comment from the note, in your voice. When that fails, the
+      // draft gets the note's own text.
+      toast("Writing the comment…");
+      let text = n.text;
       try {
-        await call("review_comment", { id: r.id, comment: { path: n.file, side: n.side, line: n.line, start_line: null, text: n.text, head: d?.head || r.head, line_text: lineText(d, { path: n.file, side: n.side, line: n.line }), agent: true } });
+        const t = await call("review_note_comment", { id: r.id, note: n.text, file: n.file, line: n.line });
+        if (typeof t === "string" && t.trim()) text = t.trim();
+      } catch { /* the note's text */ }
+      try {
+        await call("review_comment", { id: r.id, comment: { path: n.file, side: n.side, line: n.line, start_line: null, text, head: d?.head || r.head, line_text: lineText(d, { path: n.file, side: n.side, line: n.line }), agent: true } });
         S.open.add(`added|${key}`);
         haptic();
         await loadReviews();

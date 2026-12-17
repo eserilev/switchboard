@@ -154,6 +154,7 @@ commands! {
     review_ask(id: String, step: String, anchor: Option<Anchor>, thread: Option<String>, text: String) -> String => |h| h.review_ask(&id, &step, anchor, thread, &text);
     review_pin(id: String, thread: String) -> () => |h| h.review_pin(&id, &thread);
     review_draft(id: String, thread: String) -> () => |h| h.review_draft(&id, &thread);
+    review_note_comment(id: String, note: String, file: String, line: u32) -> String => |h| h.review_note_comment(&id, &note, &file, line);
     review_pin_edit(id: String, pin: i64, text: Option<String>) -> () => |h| h.review_pin_edit(&id, pin, text);
     review_draft_edit(id: String, draft: i64, text: Option<String>) -> () => |h| h.review_draft_edit(&id, draft, text);
     review_drafts_text(id: String) -> String => |h| h.review_drafts_text(&id);
