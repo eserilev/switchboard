@@ -1448,3 +1448,74 @@ body.phone { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(sa
 .plrule code { flex: 1; min-width: 0; font: 12px/1.4 var(--mono); overflow-wrap: anywhere; }
 .plrule span { color: var(--muted); font-size: 12px; }
 .plnote, .plnone { margin: 0; padding: 4px 14px 14px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+
+/* Goals of Today (SPEC 39.16). Goal 1 gold, 2 blue, 3 teal, 4 and on grey. */
+.gldot { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 50%; color: #12161d; font: 700 11px/1 var(--body); background: #8b95a6; }
+.gldot.g1 { background: #d9b56c; } .gldot.g2 { background: #86aee8; } .gldot.g3 { background: #6cc4c0; }
+.gleff { font: 600 11px/1.2 var(--body); }
+.gleff.e-blocks { color: #f0a868; } .gleff.e-moves { color: #7cc69b; } .gleff.e-related { color: #a3acbb; }
+.tdgoal { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.tdgoal .sr, .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.tdgoals { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--ground-2); }
+.tdglab { color: var(--muted); font: 700 11px/1 var(--body); letter-spacing: .06em; text-transform: uppercase; margin-right: 2px; }
+.tdgview { display: inline-flex; align-items: center; gap: 7px; min-height: 30px; padding: 3px 10px 3px 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-2); color: var(--fg); font: 600 12.5px/1 var(--body); cursor: pointer; }
+.tdgview small { color: var(--muted); font-weight: 400; }
+.tdgview:hover { border-color: var(--accent); }
+.tdgview[aria-current="page"] { border-color: var(--accent); background: #2a3240; }
+.tdgnn { color: var(--muted); font-size: 12px; }
+.tdnow { padding: 8px 0 4px; border: 1px solid #3a4458; border-radius: 8px; background: #161c26; }
+.tdnow h2 { padding: 0 10px; color: var(--accent); display: flex; align-items: baseline; gap: 4px; }
+.tdnow h2 small { margin-left: 8px; color: var(--muted); font-weight: 400; letter-spacing: 0; text-transform: none; }
+.tdgoalp { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--panel-2); }
+.tdgoalp small { display: block; margin-top: 3px; color: var(--soft); }
+.tdgoalp.none { color: var(--muted); background: none; padding: 0; }
+.tdgwrong summary { cursor: pointer; color: var(--soft); font-size: 12.5px; margin-top: 6px; }
+.tdgfix { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 6px; font-size: 12.5px; }
+.tdgfix select { margin-left: 4px; }
+.glform { width: min(860px, 100%); }
+.glintro { margin: 0; color: var(--muted); font-size: 12.5px; }
+.glnone { margin: 0; color: var(--muted); }
+.glcard { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--ground-2); }
+.glrow { display: flex; align-items: center; gap: 8px; }
+.glrow small { margin-left: auto; color: var(--muted); }
+.glname { flex: 1; font-weight: 600; font-size: 14px; }
+.glgrid { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px 12px; align-items: start; }
+.glgrid > span, .glgrid > label { color: var(--muted); font-size: 12px; padding-top: 6px; }
+.glgrid p { margin: 0; padding-top: 5px; }
+.glgrid small { display: block; color: var(--muted); margin-top: 3px; }
+.glnot { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px dashed #4a3a2c; border-radius: 10px; }
+.glnot h3 { margin: 0; font-size: 14px; }
+.glnn { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
+.glseg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.glseg button { border: 0; padding: 6px 10px; background: var(--panel); color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.glseg button[aria-pressed="true"] { background: #2a3240; color: var(--fg); font-weight: 600; }
+.glhow summary { cursor: pointer; color: var(--soft); }
+.glhow p { color: var(--soft); font-size: 12.5px; }
+.glchat { width: min(1180px, 100%); }
+.glcols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 440px); gap: 16px; align-items: start; }
+.gltalk { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; background: var(--ground-2); min-height: 420px; }
+.glturns { display: flex; flex-direction: column; gap: 12px; padding: 14px; max-height: 56vh; overflow-y: auto; }
+.glme { align-self: flex-end; max-width: 80%; padding: 9px 12px; border-radius: 10px 10px 2px 10px; background: #2a3240; white-space: pre-wrap; }
+.glclaude { display: flex; flex-direction: column; gap: 6px; max-width: 94%; }
+.glclaude > small { color: var(--muted); }
+.glclaude p { margin: 0; line-height: 1.55; white-space: pre-wrap; }
+.glqs { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 3px; }
+.glread { font-size: 12px; color: var(--soft); }
+.glread summary { cursor: pointer; }
+.glsend { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-top: 1px solid var(--line); }
+.glsend label { color: var(--muted); font-size: 12px; }
+.glsend textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.gldraft { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.gldraft h3 { margin: 4px 0 0; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.glgname { font-size: 15px; }
+.glmatches { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; max-height: 40vh; overflow-y: auto; }
+.glmatches li { display: grid; grid-template-columns: 64px 150px minmax(0, 1fr); gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.glmatches li:last-child { border-bottom: 0; }
+.glmatches small { display: block; color: var(--muted); }
+.glmatches em { color: #86aee8; font-style: normal; margin-left: 6px; font-size: 11.5px; }
+.glnew { background: #1b2433; color: #a9c6f0; }
+@media (max-width: 860px) {
+  .glcols { grid-template-columns: 1fr; }
+  .glnn { grid-template-columns: 1fr; }
+  .glgrid { grid-template-columns: 1fr; }
+}

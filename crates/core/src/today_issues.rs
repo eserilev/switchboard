@@ -271,6 +271,12 @@ fn issue_item(i: &Issue, ctx: &Ctx, rules: &RepoRules) -> Option<Item> {
         issue: true,
         // A new report shows in Everything too, not only in its job's tab.
         wide: !fresh && !involves(i, ctx),
+        files: vec![],
+        author: i.author.clone(),
+        goal: None,
+        not_now: None,
+        not_now_hide: false,
+        score: 0,
     })
 }
 
@@ -310,6 +316,12 @@ pub fn poc_items(prs: &[Pr], ctx: &Ctx, seen: &mut BTreeSet<(String, u64)>) -> V
             severity: None,
             issue: false,
             wide: !ctx.mine(&p.author),
+            files: p.files.clone(),
+            author: p.author.clone(),
+            goal: None,
+            not_now: None,
+            not_now_hide: false,
+            score: 0,
         });
     }
     out

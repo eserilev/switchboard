@@ -471,6 +471,23 @@ pub struct Item {
     /// From a job that reads every open item, and not about you: only that job shows it.
     #[serde(default)]
     pub wide: bool,
+    /// The changed files of a PR, for the path hints of goals (39.16).
+    #[serde(default)]
+    pub files: Vec<String>,
+    #[serde(default)]
+    pub author: String,
+    /// The goal it serves (39.16).
+    #[serde(default)]
+    pub goal: Option<crate::goals::Mark>,
+    /// The Not now topic it is about, and whether that topic hides it.
+    #[serde(default)]
+    pub not_now: Option<String>,
+    #[serde(default)]
+    pub not_now_hide: bool,
+    /// The rank inside a section: the rule's weight plus the goal's boost. 0 before
+    /// the goals are applied: then the weight ranks.
+    #[serde(default)]
+    pub score: u32,
 }
 
 impl Item {
@@ -946,6 +963,12 @@ pub fn items(data: &Data, breaks: &[Break], ctx: &Ctx) -> Vec<Item> {
             severity: None,
             issue: false,
             wide: false,
+            files: pr.files.clone(),
+            author: pr.author.clone(),
+            goal: None,
+            not_now: None,
+            not_now_hide: false,
+            score: 0,
         });
     }
     // Open to review: every open PR of others in your repos that still waits for a
@@ -1225,6 +1248,12 @@ fn pool_item(pr: &Pr, ctx: &Ctx) -> Item {
         severity: None,
         issue: false,
         wide: false,
+        files: pr.files.clone(),
+        author: pr.author.clone(),
+        goal: None,
+        not_now: None,
+        not_now_hide: false,
+        score: 0,
     }
 }
 
@@ -1251,6 +1280,12 @@ fn changed(repo: String, number: u64, title: String, url: String, r: Reason) -> 
         issue: false,
         wide: false,
         why: String::new(),
+        files: vec![],
+        author: String::new(),
+        goal: None,
+        not_now: None,
+        not_now_hide: false,
+        score: 0,
     }
 }
 
@@ -1260,14 +1295,20 @@ pub fn rank(items: &mut [Item]) {
         let older_first = |i: &Item| matches!(i.reasons.first().map(|r| r.rule.as_str()), Some("requested" | "no_reviews"));
         let at = |i: &Item| i.reasons.first().map(|r| r.at).unwrap_or(0);
         // Your notes (39.12): Claude's "up" goes first in its section, "down" last.
+        // Not now (39.16) goes last too.
         let nudge = |i: &Item| match i.claude.as_ref().map(|c| c.act) {
             Some(crate::today_notes::Act::Up) => 0,
             Some(crate::today_notes::Act::Down) => 2,
+            _ if i.not_now.is_some() => 2,
             _ => 1,
         };
+        // The goal's boost (39.16) on top of the weight. Before the goals are applied
+        // the score is 0, and the weight ranks.
+        let score = |i: &Item| i.score.max(i.weight());
         a.section
             .cmp(&b.section)
             .then(nudge(a).cmp(&nudge(b)))
+            .then(score(b).cmp(&score(a)))
             .then(b.weight().cmp(&a.weight()))
             .then(b.release.cmp(&a.release))
             .then_with(|| if older_first(a) { at(a).cmp(&at(b)) } else { at(b).cmp(&at(a)) })
@@ -1328,6 +1369,11 @@ pub struct View {
     /// The job's repos; empty for every repo.
     pub repos: Vec<String>,
     pub sections: Vec<SectionView>,
+    /// The items that move your goals most, from every section (39.16). They are
+    /// not in their sections too.
+    pub now: Vec<Item>,
+    /// The goal of a goal view, else `None`.
+    pub goal: Option<u64>,
     pub done: Vec<Item>,
     pub later: Vec<Item>,
     /// Hidden by Claude, from your notes (39.12).
@@ -1362,15 +1408,20 @@ pub fn changed_done(it: &Item, seen: &HashMap<(String, u64), Seen>) -> Option<u6
 
 /// Splits the items of one job into what shows, Done, Later and Hidden (SPEC 39.2, 39.12).
 fn split(all: &[Item], repos: &[String], wide_ok: bool, seen: &HashMap<(String, u64), Seen>, now: u64) -> (Vec<Item>, Vec<Item>, Vec<Item>, Vec<Item>) {
+    split_in(all, repos, wide_ok, repos.is_empty(), seen, now)
+}
+
+/// `split`, with the area section left out when `no_area`.
+fn split_in(all: &[Item], repos: &[String], wide_ok: bool, no_area: bool, seen: &HashMap<(String, u64), Seen>, now: u64) -> (Vec<Item>, Vec<Item>, Vec<Item>, Vec<Item>) {
     let (mut show, mut done, mut later, mut hidden) = (vec![], vec![], vec![], vec![]);
     // An item that is not about you shows only in a job that reads every open item.
     for it in all.iter().filter(|i| in_job(&i.repo, repos) && (wide_ok || !i.wide)) {
         // The area section is for jobs: Everything has no areas.
-        if repos.is_empty() && it.section == Section::Area {
+        if no_area && it.section == Section::Area {
             continue;
         }
         let mut it = it.clone();
-        if it.claude.as_ref().is_some_and(|c| c.act == crate::today_notes::Act::Hide) {
+        if it.not_now_hide || it.claude.as_ref().is_some_and(|c| c.act == crate::today_notes::Act::Hide) {
             hidden.push(it);
             continue;
         }
@@ -1413,13 +1464,32 @@ pub fn job_items(all: &[Item], cfg: &TodayCfg, job: &str) -> Vec<Item> {
 }
 
 /// The list of one job (SPEC 39.1). `looked` is when you last looked at it.
+/// A job tab, or `goal:<id>` for the view of one goal (39.16): its items in every repo
+/// Today reads, from every job.
 pub fn view(all: &[Item], cfg: &TodayCfg, job: &str, seen: &HashMap<(String, u64), Seen>, looked: Option<u64>, now: u64) -> View {
-    let job = if cfg.jobs.contains_key(job) { job.to_owned() } else { EVERYTHING.to_owned() };
-    let repos = cfg.job_repos(&job);
+    let goal = job.strip_prefix(GOAL_VIEW).and_then(|n| n.parse::<u64>().ok());
+    let job = match goal {
+        Some(g) => format!("{GOAL_VIEW}{g}"),
+        None if cfg.jobs.contains_key(job) => job.to_owned(),
+        None => EVERYTHING.to_owned(),
+    };
     let mut all = all.to_vec();
     rank(&mut all);
-    let wide_ok = cfg.jobs.get(&job).is_some_and(|j| j.all());
-    let (show, done, later, hidden) = split(&all, &repos, wide_ok, seen, now);
+    let (show, done, later, hidden) = match goal {
+        Some(g) => {
+            let mine: Vec<Item> = all.iter().filter(|i| i.goal.as_ref().is_some_and(|m| m.id == g)).cloned().collect();
+            split_in(&mine, &[], true, false, seen, now)
+        }
+        None => split(&all, &cfg.job_repos(&job), cfg.jobs.get(&job).is_some_and(|j| j.all()), seen, now),
+    };
+    let repos = match goal {
+        // A goal view of one repo names it; of several, none: rows then name their repo.
+        Some(_) => {
+            let r: Vec<String> = show.iter().map(|i| i.repo.clone()).collect::<BTreeSet<_>>().into_iter().collect();
+            if r.len() == 1 { r } else { vec![] }
+        }
+        None => cfg.job_repos(&job),
+    };
     let jobs = cfg
         .job_names()
         .into_iter()
@@ -1430,10 +1500,19 @@ pub fn view(all: &[Item], cfg: &TodayCfg, job: &str, seen: &HashMap<(String, u64
             JobTab { count: s.iter().filter(|i| i.section.counts()).count(), name }
         })
         .collect();
+    // Now: the items that move your goals most, from every section.
+    let mut top: Vec<Item> = show.iter().filter(|i| i.goal.is_some() && i.section != Section::Changed && i.not_now.is_none() && i.claude.as_ref().is_none_or(|c| c.act != crate::today_notes::Act::Down)).cloned().collect();
+    top.sort_by(|a, b| b.score.cmp(&a.score).then(b.weight().cmp(&a.weight())).then(a.number.cmp(&b.number)));
+    top.truncate(crate::goals::NOW_MAX);
+    let n_now = top.len();
+    for (i, it) in top.iter_mut().enumerate() {
+        it.why = format!("Ranked {} of {n_now} in Now, from {}: {}.{}", ordinal(i + 1), it.section.title(), rule_words(&it.reasons[0].rule), goal_words(it));
+    }
+    let in_now = |i: &Item| top.iter().any(|t| t.repo == i.repo && t.number == i.number && t.section == i.section);
     let sections = Section::ALL
         .iter()
         .map(|sec| {
-            let mut items: Vec<Item> = show.iter().filter(|i| i.section == *sec).cloned().collect();
+            let mut items: Vec<Item> = show.iter().filter(|i| i.section == *sec && !in_now(i)).cloned().collect();
             let n = items.len();
             for (i, it) in items.iter_mut().enumerate() {
                 let rest: Vec<&str> = it.reasons.iter().skip(1).map(|r| r.rule.as_str()).collect();
@@ -1442,6 +1521,11 @@ pub fn view(all: &[Item], cfg: &TodayCfg, job: &str, seen: &HashMap<(String, u64
                 if let Some(c) = &it.claude {
                     let moved = if c.act == crate::today_notes::Act::Up { "up" } else { "down" };
                     it.why.push_str(&format!(" Claude moved it {moved}, from your notes: {}.", c.why.trim_end_matches('.')));
+                }
+                let g = goal_words(it);
+                it.why.push_str(&g);
+                if let Some(n) = &it.not_now {
+                    it.why.push_str(&format!(" Not now: it is about {n}, so it goes last."));
                 }
             }
             SectionView { key: *sec, title: sec.title().to_owned(), items }
@@ -1465,7 +1549,22 @@ pub fn view(all: &[Item], cfg: &TodayCfg, job: &str, seen: &HashMap<(String, u64
         }
         (!parts.is_empty()).then(|| parts.join(" · "))
     });
-    View { job, jobs, repos, sections, done, later, hidden, since }
+    View { job, jobs, repos, sections, now: top, goal, done, later, hidden, since }
+}
+
+/// The job name of the view of one goal: `goal:<id>`.
+pub const GOAL_VIEW: &str = "goal:";
+
+/// What a goal adds to Why, with a space first, or empty.
+fn goal_words(it: &Item) -> String {
+    let Some(m) = &it.goal else { return String::new() };
+    let who = match m.by {
+        crate::goals::By::Hint => "a hint",
+        crate::goals::By::Claude => "Claude",
+        crate::goals::By::You => "you",
+    };
+    let why = if m.why.is_empty() { String::new() } else { format!(": {}", m.why.trim_end_matches('.')) };
+    format!(" {} goal {} ({}), by {who}{why}. +{} to the rank.", m.effect.word(), m.place, m.name, m.boost)
 }
 
 /// A rule's name in words, for Why.
@@ -1499,8 +1598,10 @@ pub fn text(v: &View, many_repos: bool) -> String {
         out.push_str(&format!("Since you last looked: {s}\n"));
     }
     let mut any = false;
-    let names = short_names(v.sections.iter().flat_map(|s| &s.items).map(|i| i.repo.as_str()));
-    for s in &v.sections {
+    let names = short_names(v.sections.iter().flat_map(|s| &s.items).chain(&v.now).map(|i| i.repo.as_str()));
+    // Now (39.16) first: the items that move the user's goals most.
+    let now = SectionView { key: Section::Mine, title: "Now".into(), items: v.now.clone() };
+    for s in std::iter::once(&now).chain(&v.sections) {
         if s.items.is_empty() {
             continue;
         }
@@ -1508,7 +1609,8 @@ pub fn text(v: &View, many_repos: bool) -> String {
         out.push_str(&format!("\n{} ({})\n", s.title.to_uppercase(), s.items.len()));
         for i in &s.items {
             let name = if many_repos { format!("{}#{}", names.get(i.repo.as_str()).copied().unwrap_or(&i.repo), i.number) } else { format!("#{}", i.number) };
-            let all_tags: Vec<String> = i.severity.iter().cloned().chain(i.tags.iter().cloned()).collect();
+            let goal = i.goal.iter().map(|m| format!("goal {}: {}", m.place, m.effect.word().to_lowercase()));
+            let all_tags: Vec<String> = goal.chain(i.severity.iter().cloned()).chain(i.tags.iter().cloned()).collect();
             let tags = if all_tags.is_empty() { String::new() } else { format!("  [{}]", all_tags.join(", ")) };
             out.push_str(&format!("- {name}  {}{tags}\n    {}\n", i.line, i.title));
         }
@@ -1545,6 +1647,8 @@ pub fn item_json(i: &Item) -> Value {
         "reasons": i.reasons.iter().map(|r| &r.line).collect::<Vec<_>>(),
         "detail": i.detail, "tags": i.tags, "came_back": i.came_back, "severity": i.severity, "kind": if i.issue { "issue" } else { "pr" },
         "claude": i.claude.as_ref().map(|c| json!({ "act": c.act, "why": c.why })),
+        "goal": i.goal.as_ref().map(|m| json!({ "goal": m.name, "place": m.place, "effect": m.effect, "why": m.why })),
+        "not_now": i.not_now,
     })
 }
 
@@ -2044,4 +2148,47 @@ mod tests {
         assert!(c.is_bot("dependabot[bot]") && c.is_bot("mergify") && c.is_bot("Lighthouse-CI") && c.is_bot(""));
         assert!(!c.is_bot("michael"));
     }
+
+    #[test]
+    fn goals_make_now_a_goal_view_and_not_now() {
+        use crate::goals::{Goal, Goals, Hint, NotNow};
+        let c = cfg();
+        let mut a = pr(1, "me");
+        a.title = "Gloas envelope".into();
+        a.threads.push(Thread { resolved: false, last_author: "x".into(), last_at: NOW - DAY, path: None });
+        let mut b = pr(2, "me");
+        b.threads = a.threads.clone();
+        let mut f = pr(3, "me");
+        f.title = "FOCIL lists".into();
+        f.threads = a.threads.clone();
+        let mut d = pr(4, "me");
+        d.title = "Gloas specs".into();
+        d.repo = "o/specs".into();
+        d.threads = a.threads.clone();
+        let mut all = items(&Data { open: vec![a, b, f, d], ..Data::default() }, &[], &ctx(&c));
+        let g = Goals {
+            goals: vec![Goal { id: 7, name: "Gloas".into(), hints: vec![Hint { kind: "word".into(), value: "gloas".into() }], ..Goal::default() }],
+            not_now: vec![NotNow { id: 1, name: "FOCIL".into(), words: vec!["focil".into()], hide: false }],
+        };
+        crate::goals::apply(&mut all, &g, &HashMap::new(), &HashMap::new(), "2026-12-17");
+        let v = view(&all, &c, EVERYTHING, &HashMap::new(), None, NOW);
+        let nums = |xs: &[Item]| xs.iter().map(|i| i.number).collect::<Vec<_>>();
+        assert_eq!(nums(&v.now), [1, 4], "the goal's items, from every section");
+        assert!(v.now[0].why.contains("Moves goal 1 (Gloas), by a hint"), "{}", v.now[0].why);
+        let mine = &v.sections.iter().find(|s| s.key == Section::Mine).unwrap().items;
+        assert_eq!(nums(mine), [2, 3], "Now's items leave their section, and Not now goes last");
+        assert!(mine[1].why.contains("Not now: it is about FOCIL"));
+
+        let v = view(&all, &c, "goal:7", &HashMap::new(), None, NOW);
+        assert_eq!((v.job.as_str(), v.goal), ("goal:7", Some(7)));
+        assert_eq!(nums(&v.now), [1, 4]);
+        assert!(v.repos.is_empty(), "two repos: rows name their repo");
+        assert!(v.sections.iter().all(|s| s.items.is_empty()));
+
+        let g = Goals { not_now: vec![NotNow { hide: true, ..g.not_now[0].clone() }], ..g };
+        crate::goals::apply(&mut all, &g, &HashMap::new(), &HashMap::new(), "2026-12-17");
+        let v = view(&all, &c, EVERYTHING, &HashMap::new(), None, NOW);
+        assert_eq!(nums(&v.hidden), [3], "Hide puts it with the hidden items");
+    }
+
 }

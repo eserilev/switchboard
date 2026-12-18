@@ -50,7 +50,7 @@ pub const READ_CMDS: &[u8] = b"panes open_prs pane_chat mail_list mail_agents co
 review_chat review_view review_diff review_file_rows review_context review_files \
 review_file_diff review_drafts_text review_post_preview tasks task_history today \
 today_job today_repo_check review_step_note relay_state today_board today_watching lens_list lens_picks \
-writing_list writing_text writing_image kurtosis_state kurtosis_nodes kurtosis_slots kurtosis_logs";
+writing_list writing_text writing_image today_goals goal_draft kurtosis_state kurtosis_nodes kurtosis_slots kurtosis_logs";
 
 /// Commands that change a review, a list or a mark, and post a review to GitHub.
 /// They run no agent and no program of yours.
@@ -59,12 +59,12 @@ review_draft review_pin_edit review_draft_edit review_comment review_summary \
 review_post review_range review_mark_reviewed review_base review_base_update \
 today_done today_later today_looked today_watch pane_seen pane_rename pane_reorder task_add \
 task_edit task_status task_move task_delete task_copy task_restore sprint_new \
-sprint_edit sprint_close task_link task_unlink lens_pick writing_new";
+sprint_edit sprint_close task_link task_unlink lens_pick writing_new today_goals_save today_goal_fix goal_draft_save goal_draft_discard";
 
 /// Commands that start, or can start, a run of Claude that only reads: a guide, an
 /// answer, or the order of Today.
 pub const ASK_CMDS: &[u8] = b"review_ask review_retake review_open review_update review_round review_retry \
-today_forget today_refresh today_sweep lens_chat review_note_comment";
+today_forget today_refresh today_sweep lens_chat review_note_comment goal_draft_send";
 
 /// Commands that make an agent act (free text to an agent with Bash, or a permit),
 /// or that close its pane or drop its changes.

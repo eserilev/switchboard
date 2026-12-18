@@ -44,7 +44,7 @@ pub struct TodayState {
     me: Option<String>,
     fetched: Option<u64>,
     error: Option<String>,
-    running: bool,
+    pub(crate) running: bool,
     /// Set when Today was opened once, or left a saved list from before a restart:
     /// from then on the tick refreshes it.
     opened: bool,
@@ -60,6 +60,12 @@ pub struct TodayState {
     /// When it last ran, and what it did in words.
     swept_at: Option<u64>,
     sweep_note: Option<String>,
+    /// The goal run (39.16): it runs now, it runs again after, its last error.
+    pub(crate) goal_judging: bool,
+    pub(crate) goal_again: bool,
+    pub(crate) goal_error: Option<String>,
+    /// A round of the goal chat runs now.
+    pub(crate) draft_busy: bool,
 }
 
 /// The settings of Check what is already done: why each row it marked Done is done,
@@ -398,6 +404,7 @@ impl Hub {
             }
             hub.sink.emit("today", json!({ "refreshing": false }));
             hub.today_judge();
+            hub.goals_judge();
             hub.today_sweep(false);
         });
         if spawned.is_err() {
@@ -466,7 +473,7 @@ impl Hub {
     }
 
     /// Every item of the last refresh, before Done and Later.
-    fn today_items(&self) -> (Vec<Item>, Value) {
+    pub(crate) fn today_items(&self) -> (Vec<Item>, Value) {
         self.today_restore();
         let cfg = self.config().today;
         let (data, breaks, me, meta) = {
@@ -480,7 +487,7 @@ impl Hub {
         (self.today_raw(data, breaks, me, &cfg), meta)
     }
 
-    fn today_raw(&self, data: Option<Data>, breaks: Vec<Break>, me: Option<String>, cfg: &today::TodayCfg) -> Vec<Item> {
+    pub(crate) fn today_raw(&self, data: Option<Data>, breaks: Vec<Break>, me: Option<String>, cfg: &today::TodayCfg) -> Vec<Item> {
         match (data, me) {
             (Some(d), Some(me)) => today::items(&d, &breaks, &Ctx { cfg, me: me.to_lowercase(), now: now() }),
             _ => vec![],
@@ -643,6 +650,7 @@ impl Hub {
         if let Some(j) = self.today_judged(job_key) {
             today_notes::apply(&mut items, &j);
         }
+        self.goals_apply(&mut items);
         let (seen, looked) = {
             let store = self.store.lock().unwrap();
             let seen = store.today_seen().unwrap_or_default();
@@ -666,6 +674,7 @@ impl Hub {
             self.today_refresh();
         }
         let (v, mut meta) = self.today_view_of(job);
+        let items_for_meta = self.today_goal_items();
         // The repos of this job that no fetch has read yet: the tab says it waits for them.
         let unread: Vec<String> = {
             let st = self.today.lock().unwrap();
@@ -697,6 +706,7 @@ impl Hub {
             o.insert("sweeping".into(), json!(sweeping));
             o.insert("sweep_note".into(), json!(note));
             o.insert("done_why".into(), json!(self.today_done_why()));
+            self.goals_meta(o, &items_for_meta);
             o.insert("watched".into(), json!(self.today_watch_list().iter().map(|w| today_sweep_key(&w.repo, w.number)).collect::<Vec<_>>()));
         }
         Ok(out)
@@ -953,7 +963,7 @@ impl Hub {
         };
         let (v, meta) = self.today_view_of(&job);
         if let Some((repo, number)) = item {
-            let found = v.sections.iter().flat_map(|s| &s.items).chain(&v.done).chain(&v.later).find(|i| i.repo.eq_ignore_ascii_case(&repo) && i.number == number);
+            let found = v.now.iter().chain(v.sections.iter().flat_map(|s| &s.items)).chain(&v.done).chain(&v.later).find(|i| i.repo.eq_ignore_ascii_case(&repo) && i.number == number);
             return match found {
                 Some(i) => json!({ "ok": true, "item": today::item_json(i) }),
                 None => json!({ "ok": false, "error": format!("{repo}#{number} is not on Today's list for {job}.") }),

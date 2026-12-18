@@ -16,7 +16,8 @@
     mode: ["board", "watch"].includes(load("mode")) ? load("mode") : "list", b: null, w: null, bbusy: {}, wadd: "" };
   const view = () => $("#view-today");
   const keyOf = (i) => `${i.repo.toLowerCase()}#${i.number}#${i.section === "changed" ? "c" : ""}`;
-  const rows = () => (D.v ? D.v.sections.flatMap((s) => s.items) : []);
+  // Now (39.16) first: the items that move your goals most. They are not in their sections.
+  const rows = () => (D.v ? [...(D.v.now || []), ...D.v.sections.flatMap((s) => s.items)] : []);
   const byKey = (k) => rows().find((i) => keyOf(i) === k) || (D.v ? [...D.v.done, ...D.v.later, ...(D.v.hidden || [])].find((i) => keyOf(i) === k) : null);
   // What Claude made of your notes for one item, in words (39.12).
   const claudeSays = (c) => c ? `${c.act === "hide" ? "Hidden" : c.act === "up" ? "Moved up" : "Moved down"} by Claude, from your notes: ${c.why}` : "";
@@ -24,7 +25,7 @@
   const short = (r) => r.split("/").pop().toLowerCase();
   const name = (i) => {
     if (!D.v?.many_repos) return `#${i.number}`;
-    const all = new Set([...D.v.sections.flatMap((s) => s.items), ...D.v.done, ...D.v.later, ...(D.v.hidden || [])].map((x) => x.repo));
+    const all = new Set([...rows(), ...D.v.done, ...D.v.later, ...(D.v.hidden || [])].map((x) => x.repo));
     const shared = [...all].some((r) => r !== i.repo && short(r) === short(i.repo));
     return `${shared ? i.repo : i.repo.split("/").pop()}#${i.number}`;
   };
@@ -73,13 +74,20 @@
 
   // ---------- drawing ----------
 
+  const SECTION = { fresh: "New reports", mine: "Your PRs", ci: "CI failing", reviews: "Reviews", pool: "Open to review", area: "In your area", assigned: "For you", triage: "Needs triage", waiting: "Waiting on the team", poc: "Proofs of concept", changed: "What changed" };
+
   // A report's severity as a chip (SPEC 39.13): its color comes from its name.
   const SEV_CLASS = { critical: "crit", high: "high", medium: "med", low: "low", informational: "info", info: "info" };
   const sevChip = (i) => i.severity ? `<span class="tdsev sev-${SEV_CLASS[i.severity.toLowerCase()] || "other"}">${esc(i.severity)}</span>` : "";
 
-  function rowHTML(i) {
+  // An item's goal (39.16): the goal's place in a dot, and the effect.
+  const EFFECT = { blocks: "Blocks", moves: "Moves", related: "Related" };
+  const goalDot = (place) => `<span class="gldot g${Math.min(place, 4)}" aria-hidden="true">${place}</span>`;
+  const goalChip = (i) => i.goal ? `<span class="tdgoal" title="${esc(`${EFFECT[i.goal.effect]} goal ${i.goal.place}: ${i.goal.name}`)}">${goalDot(i.goal.place)}<span class="gleff e-${esc(i.goal.effect)}">${EFFECT[i.goal.effect]}</span><span class="sr">goal ${i.goal.place}</span></span>`
+    : i.not_now ? `<span class="tdtag" title="Not now: ${esc(i.not_now)}">not now</span>` : "";
+  function rowHTML(i, from) {
     const k = keyOf(i);
-    const tags = sevChip(i) + i.tags.map((t) => `<span class="tdtag${t === "came back" ? " back" : ""}">${esc(t)}</span>`).join("");
+    const tags = goalChip(i) + sevChip(i) + i.tags.map((t) => `<span class="tdtag${t === "came back" ? " back" : ""}">${esc(t)}</span>`).join("") + (from ? `<span class="tdtag">${esc(from)}</span>` : "");
     return `<div class="tdrow${D.sel === k ? " sel" : ""}" data-k="${esc(k)}" role="option" aria-selected="${D.sel === k}">
       <button class="tdcheck" type="button" data-act="done" title="Done (x)" aria-label="Mark ${esc(name(i))} done"></button>
       <span class="tdname">${ghA(i.url, name(i))}</span>
@@ -111,6 +119,7 @@
       <p class="tdtodo">${lineLinks(i.line, i.repo)}</p>
       ${detail}
       ${i.claude ? `<p class="tdclaude">${esc(claudeSays(i.claude))}</p>` : ""}
+      ${goalPanel(i)}
       <h3>Why it is here</h3><p class="tdwhy">${esc(i.why || "")}</p>${reasons}
       ${i.claude?.act === "hide" ? `<p class="tdnote">To show it again, forget the note that hid it, or tell Claude it matters.</p>` : acts}
       <div class="tdlinks">
@@ -120,6 +129,41 @@
         ${i.issue ? "" : `<button class="linkish" type="button" data-act="watch">${(D.v?.watched || []).includes(`${i.repo.toLowerCase()}#${i.number}`) ? "Stop watching" : "Watch this PR"}</button>`}
         <button class="linkish" type="button" data-act="about">Tell Claude about this one</button>
       </div>`;
+  }
+
+  // The goal of the selected item, and the fix: another goal, no goal, or back to
+  // what the hints and Claude say (39.16).
+  function goalPanel(i) {
+    const goals = D.v?.goals || [];
+    if (!goals.length || i.section === "changed") return "";
+    const m = i.goal;
+    const by = m ? { hint: "a hint", claude: "Claude", you: "you" }[m.by] : "";
+    const head = m ? `<p class="tdgoalp">${goalDot(m.place)}<span><b class="gleff e-${esc(m.effect)}">${EFFECT[m.effect]}</b> goal ${m.place}: ${esc(m.name)}${m.why ? `<small>${esc(m.why)}</small>` : ""}<small>By ${by}. +${m.boost} to the rank.</small></span></p>`
+      : `<p class="tdgoalp none">${i.not_now ? `Not now: it is about ${esc(i.not_now)}.` : "No goal. It ranks by its rule alone."}</p>`;
+    const opts = `<option value="">No goal</option>${goals.map((g) => `<option value="${g.id}"${m?.id === g.id ? " selected" : ""}>${g.place}. ${esc(g.name)}</option>`).join("")}`;
+    const effs = Object.entries(EFFECT).map(([k, t]) => `<option value="${k}"${(m?.effect || "moves") === k ? " selected" : ""}>${t}</option>`).join("");
+    const fix = `<div class="tdgfix"><label>Goal <select data-gfix="goal" aria-label="The goal of ${esc(name(i))}">${opts}</select></label><label>Effect <select data-gfix="effect" aria-label="What it does for the goal"${m ? "" : " disabled"}>${effs}</select></label>${m?.by === "you" ? `<button class="linkish" type="button" data-gfix-clear>Let Claude decide</button>` : ""}</div>`;
+    return `<h3>Goal</h3>${head}<details class="tdgwrong"${m?.by === "you" ? " open" : ""}><summary>Wrong goal?</summary>${fix}<p class="tdnote">Your fix wins over the hints and Claude, for this item.</p></details>`;
+  }
+  async function goalFix(i, change) {
+    if (!i) return;
+    const panel = view()?.querySelector(".tdgfix");
+    const goal = change === "clear" ? null : Number(panel?.querySelector('[data-gfix="goal"]')?.value) || null;
+    const effect = panel?.querySelector('[data-gfix="effect"]')?.value || "moves";
+    try { await call("today_goal_fix", { repo: i.repo, number: i.number, goal, effect, clear: change === "clear" }); } catch (e) { return toast(e); }
+    await refresh();
+  }
+
+  // The goal strip (39.16): a view for each goal, across repos and jobs.
+  function goalsHTML(v) {
+    const goals = v.goals || [];
+    const chips = goals.map((g) => `<button class="tdgview" type="button" data-job="goal:${g.id}" aria-current="${v.job === `goal:${g.id}` ? "page" : "false"}" title="${esc(`Goal ${g.place}: ${g.name}. ${g.count} open across ${g.repos} ${g.repos === 1 ? "repo" : "repos"}.`)}">${goalDot(g.place)}${esc(g.name)}<small>${g.deadline ? `by ${esc(g.deadline)} · ` : ""}${g.count}</small></button>`).join("");
+    const nn = (v.not_now || []).length ? `<span class="tdgnn">Not now: ${esc(v.not_now.map((n) => n.name).join(" · "))}</span>` : "";
+    const status = v.goal_judging ? `<span class="tdbusy">Claude is matching items to your goals…</span>` : v.goal_error ? `<span class="tdbad" role="alert">${esc(v.goal_error)}</span>` : "";
+    const inGoal = String(v.job).startsWith("goal:");
+    const back = inGoal ? `<button class="linkish" type="button" data-job="${esc(D.lastJob || "Everything")}">Back to ${esc(D.lastJob || "Everything")}</button>` : "";
+    return `<div class="tdgoals" role="group" aria-label="Goals"><span class="tdglab">Goals</span>${chips || `<span class="tdgnn">No goals yet. Today ranks by its rules alone.</span>`}
+      <button class="btn" type="button" data-goalnew>+ New goal with Claude</button><button class="linkish" type="button" data-goaledit>Edit goals</button>${back}${nn}${status}</div>`;
   }
 
   // ---------- the board of your open PRs ----------
@@ -259,7 +303,10 @@
     const total = shown.length + doneToday;
     const pct = total ? Math.round((doneToday / total) * 100) : 100;
     const meta = [v.login ? `as ${esc(v.login)}` : "", v.refreshing ? "refreshing…" : v.updated ? `updated ${ago(v.updated)}` : ""].filter(Boolean).join(" · ");
-    const sections = v.sections.filter((s) => s.items.length).map((s) => `<section class="tdsec"><h2>${esc(s.title)} <span>${s.items.length}</span></h2><div role="listbox" aria-label="${esc(s.title)}">${s.items.map(rowHTML).join("")}</div></section>`).join("");
+    const inGoal = String(v.job).startsWith("goal:");
+    const goalName = inGoal ? (v.goals || []).find((g) => `goal:${g.id}` === v.job)?.name : "";
+    const nowSec = (v.now || []).length ? `<section class="tdsec tdnow"><h2>Now <span>${v.now.length}</span><small>${inGoal ? `What moves ${esc(goalName || "this goal")} most` : "What moves your goals most, from every section"}</small></h2><div role="listbox" aria-label="Now">${v.now.map((i) => rowHTML(i, SECTION[i.section])).join("")}</div></section>` : "";
+    const sections = nowSec + v.sections.filter((s) => s.items.length).map((s) => `<section class="tdsec"><h2>${esc(s.title)} <span>${s.items.length}</span></h2><div role="listbox" aria-label="${esc(s.title)}">${s.items.map((i) => rowHTML(i)).join("")}</div></section>`).join("");
     const none = Array.isArray(v.picked) && !v.picked.length;
     const unread = v.unread || [];
     const empty = none ? `<div class="tdall">Today reads only the repos you pick, and you have picked none. <button class="btn" type="button" data-addjob>Pick a repo</button></div>`
@@ -299,6 +346,7 @@
       <div class="tdbody">
         <div class="tdmain" tabindex="-1">
           ${oldNote}
+          ${goalsHTML(v)}
           <div class="tdprog"><span>${doneToday} of ${total} done today</span><i style="--p:${pct}%"></i></div>
           ${v.since ? `<p class="tdsince"><b>Since you last looked:</b> ${esc(v.since)}</p>` : ""}
           ${v.sweeping ? `<p class="tdsweep tdbusy">Claude is checking which rows and tasks are already done…</p>` : v.sweep_note ? `<p class="tdsweep">${esc(v.sweep_note)}</p>` : ""}
@@ -587,6 +635,8 @@
 
   async function pickJob(job) {
     if (D.v && job !== D.v.job) invoke("today_looked", { job: D.v.job }).catch(() => {});
+    // A goal view goes back to the job you came from.
+    if (D.v && !String(D.v.job).startsWith("goal:")) D.lastJob = D.v.job;
     D.job = job;
     save("job", job);
     D.sel = null;
@@ -597,6 +647,9 @@
     const el = view();
     if (!el || !el.contains(e.target)) return;
     if (e.target.closest("[data-addjob]")) return openForm(null);
+    if (e.target.closest("[data-goalnew]")) return window.SBGoals?.openChat(null);
+    if (e.target.closest("[data-goaledit]")) return window.SBGoals?.openEdit();
+    if (e.target.closest("[data-gfix-clear]")) return goalFix(byKey(D.sel), "clear");
     const jm = e.target.closest("[data-jmenu]");
     if (jm) { D.menu = D.menu === jm.dataset.jmenu ? null : jm.dataset.jmenu; return draw(); }
     const ja = e.target.closest("[data-jact]");
@@ -630,6 +683,10 @@
     if (act === "about" && it) return focusTell(`About ${it.repo}#${it.number} (${it.title}): `);
   });
   document.addEventListener("input", (e) => { if (e.target.id === "bdaddin") D.wadd = e.target.value; });
+  document.addEventListener("change", (e) => {
+    if (!e.target.closest?.("#view-today") || !e.target.dataset?.gfix) return;
+    goalFix(byKey(D.sel), e.target.dataset.gfix);
+  });
   document.addEventListener("submit", async (e) => {
     if (e.target.id === "bdadd") {
       e.preventDefault();
@@ -674,7 +731,8 @@
     draw: () => { draw(); refresh(); view()?.querySelector(".tdmain")?.focus(); },
     leave: () => { if (D.v) invoke("today_looked", { job: D.v.job }).catch(() => {}); },
     // Your PRs and Reviews of the job, for the rail.
-    count: () => (D.v ? D.v.sections.filter((s) => ["fresh", "mine", "ci", "reviews", "assigned", "triage"].includes(s.key)).reduce((a, s) => a + s.items.length, 0) : 0),
+    count: () => (D.v ? rows().filter((i) => ["fresh", "mine", "ci", "reviews", "assigned", "triage"].includes(i.section)).length : 0),
+    pick: (job) => pickJob(job),
     openForm,
     refresh,
     // The other machine's list takes the place of this one (SPEC 29.13).

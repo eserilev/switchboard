@@ -209,6 +209,13 @@ commands! {
     review_work(id: String, task: String) -> Value => |h| h.review_work(&id, &task);
     pr_work(repo: String, number: u64, title: String, task: String) -> Value => |h| h.pr_work(&repo, number, &title, &task);
     today_forget(id: u64) -> () => |h| h.today_forget(id);
+    today_goals() -> Value => |h| h.today_goals();
+    today_goals_save(goals: crate::goals::Goals) -> () => |h| h.today_goals_save(goals);
+    today_goal_fix(repo: String, number: u64, goal: Option<u64>, effect: Option<String>, clear: Option<bool>) -> () => |h| h.today_goal_fix(&repo, number, goal, effect, clear.unwrap_or(false));
+    goal_draft() -> Value => |h| h.goal_draft();
+    goal_draft_send(text: String, refine: Option<u64>) -> () => |h| h.goal_draft_send(&text, refine);
+    goal_draft_save() -> u64 => |h| h.goal_draft_save();
+    goal_draft_discard() -> () => |h| h.goal_draft_discard();
     lens_list() -> Value => |h| Ok(h.lens_list());
     lens_save(lens: crate::hub_lens::LensForm) -> Value => |h| h.lens_save(lens);
     lens_remove(id: String) -> () => |h| h.lens_remove(&id);

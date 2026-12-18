@@ -3764,7 +3764,7 @@ fn refused_note(denied: &[String]) -> Option<String> {
 }
 
 /// The spec clones of the config, with `~` expanded.
-fn spec_dirs(config: &crate::config::Config) -> Vec<String> {
+pub(crate) fn spec_dirs(config: &crate::config::Config) -> Vec<String> {
     config
         .review
         .spec_clones

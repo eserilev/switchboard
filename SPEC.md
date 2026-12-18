@@ -1253,6 +1253,12 @@ Not tested yet:
 - Built as specified, for the notes of a take. A place where Claude points (11.15) still puts Claude's note in the form as it is.
 - Tested in units and window checks, and not yet with a real `claude` run or a real GitHub read.
 
+### 23.x Goals of Today (39.16), as built
+
+- Built as specified. A real round of the goal chat ran on the NUC's list: 34 s, 38 matches in two repos, three questions.
+- Not seen yet: the goal strip and the dialogs by eye in the app, a goal run on a whole list, and Save goal on a real draft.
+- The phone (41) has no goals view yet.
+
 ## 24. Verified guide check
 
 The LLM proposes the review guide. A small checker decides if you see it. The checker is the crate `guide-check`, and `proofs/` proves it in Lean with Aeneas.
@@ -3359,6 +3365,56 @@ PRs you want to keep in sight, yours or ones you review, so you never lose track
 - **A card** is the same as on My open PRs (39.1), for any PR: who wrote it when it is not you, CI, the conflict, the reviews (each reviewer's latest, yours too), open threads, what waits on you (Today's rules: yours for your PR, the review rules for another's), and Claude's take with Summarize or Open review. Fix with an agent is only on your own open PRs.
 - **Groups:** Waits on you, Ready to merge, Waiting on others, Drafts, Finished. A merged or closed PR moves to Finished and says Merged or Closed; it stays until you press **Stop watching**.
 - Each refresh loads every watched PR again (one GraphQL query each, by number, with the fields of the search). The list lives in the setting `today.watch`, newest first. Commands: `today_watch(pr, on)` (`review` class) and `today_watching` (`read` class).
+
+### 39.16 Goals
+
+Status: built, 2026-12-18. The design mockup: https://claude.ai/artifact/MsawwRnVbyHXJ7bDjEd1MV.
+
+The rules of 39.4 rank by what waits on you, not by what you work toward. So a "No review in 3 days" on your own PR beat a review that blocks your release, and Open to review ranked 70-day-old PRs first. Goals tell Today what matters, in your words.
+
+#### 39.16.1 A goal
+
+- A goal has a name, what done means, an optional deadline (`YYYY-MM-DD`), its repos (none: every repo Today reads), and hints. Your goals have an order: the top one counts most. At most 9.
+- A goal is not part of a job. It can span repos and jobs, for example Lighthouse PRs and the reports of the bounty repo.
+- **Hints** mark an item of the goal with no Claude: `word` (a whole word in the title or a label, in any case), `label`, `path` (a changed file: a prefix or a glob, as in `areas`), `repo` or `author`.
+- **Not now:** topics that do not matter now, each with words. An item about one hides (with the hidden items) or goes last in its section. A goal wins over Not now. At most 20.
+- The store keeps them in the setting `today.goals`. Each machine has its own.
+
+#### 39.16.2 Which goal an item serves
+
+- Each item gets at most one goal and an effect: **Blocks** (the goal can not be done until it is), **Moves** (a step of the goal) or **Related** (about the goal, but the goal can be done without it).
+- The order: your fix, then a hint, then Claude. A hint gives the goal; its effect and why come from Claude when Claude names the same goal, else Moves.
+- **Claude's run:** after each refresh and after a save of the goals, `claude -p` with no tools reads the items with no answer for their input, at most 60 a run and 6 runs in a row. The prompt has the goals and, per item, the repo and number, section, the rule's line, the title, labels and the first 8 changed files. GitHub text is in `<github-data>` blocks. Claude answers `{"items": [{"item", "goal", "effect", "why"}]}`; a goal outside the item's repos, or an item it was not asked about, is dropped. An item it leaves out counts as no goal.
+- The input of an item is a hash of the goals (names, done, repos, hints) and the item's title, labels and files, not its line. A change of either reads it again. The answers live in `today.goal_judged`; an item that left the list loses its answer.
+- **Your fix:** Wrong goal in the side panel picks a goal and an effect, or No goal. Let Claude decide drops the fix. Fixes live in `today.goal_fix`; a fix that names a removed goal goes.
+
+#### 39.16.3 Rank and views
+
+- The score of an item is the weight of its rule (39.4) plus the goal's boost: Blocks 120, Moves 80, Related 20, divided by the goal's place (goal 2 adds half, goal 3 a third), and half again when the deadline is 0 to 7 days away. A past deadline adds nothing.
+- Inside a section, the score ranks in place of the weight; the other keys of 39.5 stay. Claude's up and down (39.12) still come first and last, and Not now goes last.
+- **Now** is a section on top: the 5 items with a goal and the highest score, from every section but What changed, not Not now, not moved down. They leave their sections. A Now row names its section.
+- **The goal strip** under the progress bar: a chip for each goal with its place, name, deadline and count, + New goal with Claude, Edit goals, the Not now topics, and the run's state ("Claude is matching items to your goals…") or its error.
+- **A goal view:** a chip opens the view `goal:<id>`: the goal's items in every repo, from every job, also items of jobs that read every open item. Its Now is the top 5 of that goal. Back goes to the job you came from. Done, Later and Undo work as in a job.
+- **Why it is here** says the goal: "Blocks goal 1 (Gloas ready), by Claude: junk envelopes fill the queue. +120 to the rank." The panel has a Goal part with the same facts and Wrong goal.
+- `today_list` for agents (36) shows Now first and a `goal N: blocks` tag on a row; `today_item` has the goal and Not now.
+
+#### 39.16.4 Write a goal with Claude
+
+You say a goal in plain words; Claude looks around and asks what it could not find. Each round makes the draft better.
+
+- **New goal with Claude** opens the chat: the talk on the left, the goal so far on the right. **Refine with Claude** on a goal of Edit goals opens it for that goal.
+- **A round:** `goal_draft_send(text, refine)`. The first round is a new `claude -p` session in `~/.switchboard/today`, with the read tools, the spec clones and the sites of the review config (`review.web_domains`, `review.web_search`), never Bash. Its prompt has your words, the goal it refines, your other goals, and up to 300 items of Today in every repo. Later rounds go on with the same session, with your answer.
+- **Claude answers** `{"message", "questions", "read", "goal", "matches"}`: what it found, at most 3 questions on what it could not find (it never makes up a date), what it read, the goal so far, and each item of the goal with its effect and why. Matches name items of Today only. A deadline that is not a date is dropped.
+- The draft marks what the last round changed: the goal's fields, and each match that is new or "was moves".
+- **Save goal** puts the draft in place of the goal it refines, or after your goals, and its matches count at once as Claude's answers. Then Today opens the goal's view. **Discard** drops the draft. One draft at a time, in `today.goal_draft`. A Send while a round runs is refused.
+- `goal_draft_send` is of the `ask` class (41.7). `today_goals_save`, `today_goal_fix`, `goal_draft_save` and `goal_draft_discard` are `review`; `today_goals` and `goal_draft` are `read`.
+
+#### 39.16.5 Edit goals
+
+- A dialog: each goal with its name, Done means, deadline (a date field), repos, hints (kind and value), ↑ ↓ to change the order, × to remove, and Refine with Claude. Add a goal by hand, Not now topics with Hide or Push down, and how the rank adds up.
+- Save sends the whole list (`today_goals_save`). A new goal has id 0 and gets one. A goal needs a name; a deadline must be a date.
+
+Tests: `goals::tests` (words, hints and repos; the boost; your fix over a hint over Claude; Not now; what Claude reads again; the prompt and the answer; the form), `goal_chat::tests` (a round, what changed, the first prompt), `today::tests` (Now, a goal view across repos, Not now in the view), and window checks for the strip, Now, the panel, Wrong goal, the goal view, Edit goals and the chat.
 
 ## 40. Messages between agents
 

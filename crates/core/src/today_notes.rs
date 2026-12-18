@@ -179,11 +179,16 @@ pub fn clean(text: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::today::Section;
 
     fn item(repo: &str, n: u64, title: &str) -> Item {
+        tests_item(repo, n, title)
+    }
+
+    /// An item for tests, here and in `goals`.
+    pub(crate) fn tests_item(repo: &str, n: u64, title: &str) -> Item {
         Item {
             repo: repo.into(),
             number: n,
@@ -206,6 +211,12 @@ mod tests {
             severity: None,
             issue: false,
             wide: false,
+            files: vec![],
+            author: String::new(),
+            goal: None,
+            not_now: None,
+            not_now_hide: false,
+            score: 0,
         }
     }
 

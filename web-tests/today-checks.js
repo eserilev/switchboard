@@ -160,6 +160,84 @@
     await upto(() => !$("#view-today .tdold"));
     check("a list of some minutes ago says nothing", !$("#view-today .tdold"));
 
+    // Goals (39.16): the goal strip, Now, the goal of a row, the fix, Edit goals and the goal chat.
+    {
+      const g1 = { id: 1, place: 1, name: "Gloas ready", effect: "blocks", why: "junk fills the queue", by: "claude", boost: 120 };
+      const base = T.answers.today;
+      T.answers.today = { ...base, picked: undefined, goals: [{ id: 1, place: 1, name: "Gloas ready", deadline: "2027-01-15", count: 2, repos: 2 }, { id: 2, place: 2, name: "Reviews", deadline: null, count: 1, repos: 1 }],
+        not_now: [{ id: 1, name: "FOCIL", words: ["focil"], hide: true }],
+        now: [it(10, "ci", "Fix CI: `sim` fails.", { goal: g1, score: 190 }), it(11, "reviews", "Review asked of you 3 days ago.", { goal: { ...g1, id: 2, place: 2, name: "Reviews", effect: "moves", by: "hint", boost: 40 } })] };
+      window.SBToday.D.sel = null;
+      window.SBToday.draw();
+      await upto(() => $("#view-today .tdnow"));
+      const heads = all("#view-today .tdsec h2").map((h) => h.textContent).join("|");
+      check("Now comes first, with the items that move the goals", heads.startsWith("Now 2") && all("#view-today .tdnow .tdrow").length === 2, heads);
+      check("a Now row names the section it comes from and its goal", $("#view-today .tdnow .tdrow").textContent.includes("CI failing") && $("#view-today .tdnow .tdgoal .gldot.g1")?.textContent === "1" && $("#view-today .tdnow .gleff.e-blocks")?.textContent === "Blocks", $("#view-today .tdnow .tdrow")?.textContent);
+      check("the goal strip lists each goal with its count and deadline, and Not now", all("#view-today .tdgview").length === 2 && $("#view-today .tdgview").textContent.includes("by 2027-01-15 · 2") && $("#view-today .tdgnn")?.textContent.includes("FOCIL"), $("#view-today .tdgoals")?.textContent);
+      check("the rail count takes Now items of the counted sections", window.SBToday.count() === 5, window.SBToday.count());
+      $("#view-today .tdnow .tdrow").click();
+      await upto(() => $("#view-today .tdgoalp"));
+      check("the panel says the goal, the effect, Claude's why and the boost", $("#view-today .tdgoalp")?.textContent.includes("Blocks goal 1: Gloas ready") && $("#view-today .tdgoalp").textContent.includes("junk fills the queue") && $("#view-today .tdgoalp").textContent.includes("By Claude. +120"), $("#view-today .tdgoalp")?.textContent);
+      T.calls.length = 0;
+      const sel = $('#view-today [data-gfix="goal"]');
+      sel.value = "2";
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+      await upto(() => called("today_goal_fix").length);
+      const fx = called("today_goal_fix")[0]?.[1];
+      check("Wrong goal sends your fix: the goal and the effect", fx && fx.repo === "sigp/lighthouse" && fx.number === 10 && fx.goal === 2 && fx.effect === "blocks" && fx.clear === false, JSON.stringify(fx));
+      T.calls.length = 0;
+      $('#view-today .tdgview[data-job="goal:1"]').click();
+      await upto(() => called("today").length);
+      check("a goal chip opens the view of that goal", called("today").at(-1)?.[1].job === "goal:1", JSON.stringify(called("today")));
+
+      T.answers.today_goals = { goals: [{ id: 1, name: "Gloas ready", done: "All merged.", deadline: "2027-01-15", repos: ["sigp/lighthouse", "eb/lh"], hints: [{ kind: "word", value: "gloas" }] }], not_now: [{ id: 1, name: "FOCIL", words: ["focil"], hide: true }] };
+      $("#view-today [data-goaledit]").click();
+      await upto(() => $("#tdgoals:not([hidden]) .glcard"));
+      check("Edit goals shows each goal with its repos, hints and Not now", $("#gln0")?.value === "Gloas ready" && $("#glr0")?.value === "sigp/lighthouse, eb/lh" && $("#tdgoals .tdchip")?.textContent.includes("gloas") && $("#glnn0")?.value === "FOCIL", $("#tdgoals")?.textContent);
+      const hin = $("#glh0");
+      hin.value = "envelope";
+      hin.dispatchEvent(new Event("input", { bubbles: true }));
+      $('#tdgoals [data-ghadd="0"]').click();
+      $("#tdgoals [data-gadd]").click();
+      const nm = $("#gln1");
+      nm.value = "Reviews";
+      nm.dispatchEvent(new Event("input", { bubbles: true }));
+      $("#tdgoals [data-gmove='1'][data-d='-1']").click();
+      T.calls.length = 0;
+      $("#tdgoals [data-gsave]").click();
+      await upto(() => called("today_goals_save").length);
+      const sv = called("today_goals_save")[0]?.[1].goals;
+      check("Save goals sends the list in its new order, with the new hint and a new goal", sv && sv.goals[0].name === "Reviews" && sv.goals[0].id === 0 && sv.goals[1].hints.map((h) => h.value).join() === "gloas,envelope" && sv.goals[1].repos.join() === "sigp/lighthouse,eb/lh" && sv.not_now[0].hide === true, JSON.stringify(sv));
+      await upto(() => $("#tdgoals")?.hidden);
+      check("Save closes Edit goals", $("#tdgoals").hidden);
+
+      let draft = null;
+      T.answers.goal_draft = () => draft;
+      $("#view-today [data-goalnew]").click();
+      await upto(() => $("#tdgchat:not([hidden]) #glcin"));
+      check("New goal with Claude opens the chat, with nothing to save yet", !!$("#glcin") && $("#tdgchat [data-csave]").disabled && $("#tdgchat .glnone")?.textContent.includes("Say the goal in your words"), $("#tdgchat")?.textContent);
+      $("#glcin").value = "Get Gloas ready for the fork";
+      $("#glcin").dispatchEvent(new Event("input", { bubbles: true }));
+      T.calls.length = 0;
+      $("#glcform").requestSubmit();
+      await upto(() => called("goal_draft_send").length);
+      check("Send gives Claude your words, for a new goal", called("goal_draft_send")[0]?.[1].text === "Get Gloas ready for the fork" && called("goal_draft_send")[0][1].refine === null, JSON.stringify(called("goal_draft_send")));
+      draft = { refine: null, busy: false, turns: [{ me: true, text: "Get Gloas ready for the fork", at: 1 }, { me: false, text: "I found 2 Gloas PRs.", questions: ["What date is the devnet?"], read: "your items", secs: 40, at: 2 }],
+        goal: { id: 0, name: "Gloas ready", done: "All merged.", deadline: null, repos: ["sigp/lighthouse"], hints: [{ kind: "word", value: "gloas" }] },
+        matches: [{ item: "sigp/lighthouse#10", title: "PR 10", effect: "blocks", why: "fills the queue", change: null }, { item: "eb/lh#200", title: "Report", effect: "moves", why: "", change: "new" }], changed: ["deadline"] };
+      (T.handlers.today || []).forEach((f) => f({}));
+      await upto(() => $("#tdgchat .glmatches li"));
+      check("Claude's round shows its answer, its questions and the goal so far", $("#tdgchat .glclaude")?.textContent.includes("I found 2 Gloas PRs.") && $("#tdgchat .glqs li")?.textContent === "What date is the devnet?" && $("#tdgchat .glgname")?.textContent === "Gloas ready", $("#tdgchat")?.textContent);
+      check("the matches show their effect, and what the round changed is marked", all("#tdgchat .glmatches li").length === 2 && $("#tdgchat .glmatches .e-blocks") && $("#tdgchat .glmatches li.glnew em")?.textContent === "new" && !$("#tdgchat [data-csave]").disabled);
+      T.answers.goal_draft_save = 3;
+      T.calls.length = 0;
+      $("#tdgchat [data-csave]").click();
+      await upto(() => called("today").length);
+      check("Save goal saves the draft and opens the new goal's view", called("goal_draft_save").length === 1 && called("today").at(-1)?.[1].job === "goal:3" && $("#tdgchat").hidden, JSON.stringify(T.calls.map((c) => c[0])));
+      T.answers.today = base;
+      window.SBToday.D.job = "Everything";
+    }
+
     // No repo picked: Today says so, and offers to pick one, not an empty list.
     T.answers.today = { ...T.answers.today, picked: [], sections: [], done: [], later: [] };
     window.SBToday.draw();
